@@ -104,7 +104,7 @@ OSCARS = [
     ("Shakespeare in Love", 1998), ("American Beauty", 1999),
     ("Gladiator", 2000), ("A Beautiful Mind", 2001),
     ("Chicago", 2002), ("The Lord of the Rings: The Return of the King", 2003),
-    ("Million Dollar Baby", 2004), ("Crash", 2004),
+    ("Million Dollar Baby", 2004), ("Crash", 2005),
     ("The Departed", 2006), ("No Country for Old Men", 2007),
     ("Slumdog Millionaire", 2008), ("The Hurt Locker", 2008),
     ("The King's Speech", 2010), ("The Artist", 2011),

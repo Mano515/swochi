@@ -72,7 +72,7 @@ Swochi fonctionne comme un Tinder pour les films. Vous swipez les affiches une p
 - Consultez vos statistiques : nombre de films swipés, à voir, déjà vus, ignorés
 
 ### 🌙 Thème
-- Bascule entre mode sombre et mode clair depuis la sidebar desktop
+- Bascule entre mode sombre et mode clair depuis le menu mobile ou la sidebar desktop
 
 ---
 
@@ -181,8 +181,7 @@ package `com.swochi.app` et l'empreinte SHA-1 du keystore utilisé. Le fichier
 `google-services.json` téléchargé se place dans `android/app/`. Il n'est pas
 versionné : la CI le restaure depuis le secret `GOOGLE_SERVICES_JSON`.
 
-Le domaine `localhost` doit également être autorisé sur la clé reCAPTCHA, car
-la WebView sert la page depuis `https://localhost`.
+App Check (reCAPTCHA v3) n'est activé que sur le web : dans la WebView Android (`https://localhost`), il est volontairement désactivé côté code (`src/firebase.js`) pour ne pas avoir à autoriser `localhost`. La sécurité repose sur les règles Firestore.
 
 ### Compiler
 

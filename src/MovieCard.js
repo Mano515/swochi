@@ -176,6 +176,7 @@ function BottomSheet({ panneauId, film, details, loadingDetails, showDetails, cl
                         <iframe
                           src={`https://www.youtube.com/embed/${details.trailerKey}?rel=0&modestbranding=1`}
                           title="Bande-annonce"
+                          referrerPolicy="strict-origin-when-cross-origin"
                           allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
                           allowFullScreen
                           style={{
@@ -238,7 +239,7 @@ function Section({ label, value }) {
 }
 
 /* ── MovieCard ──────────────────────────────────────────── */
-const MovieCard = forwardRef(function MovieCard({ film, onSwipe, isTop }, ref) {
+const MovieCard = forwardRef(function MovieCard({ film, onSwipe, isTop, retourEnfantRef }, ref) {
   const x = useMotionValue(0);
   const y = useMotionValue(0);
   const rotate        = useTransform(x, [-220, 220], [-16, 16]);
@@ -279,14 +280,32 @@ const MovieCard = forwardRef(function MovieCard({ film, onSwipe, isTop }, ref) {
 
   const cardRef  = useRef(null);
   const closeRef = useRef(null);
+  const enVolRef = useRef(false);
+  const timerRef = useRef(null);
+
+  useEffect(() => () => {
+    if (timerRef.current) clearTimeout(timerRef.current);
+  }, []);
 
   useEffect(() => {
     if (showDetails) closeRef.current?.focus();
     else cardRef.current?.focus();
   }, [showDetails]);
 
+  useEffect(() => {
+    if (!showDetails) return undefined;
+    const fermer = () => { setShowDetails(false); return true; };
+    if (retourEnfantRef) retourEnfantRef.current = fermer;
+    const onTouche = e => { if (e.key === "Escape") setShowDetails(false); };
+    window.addEventListener("keydown", onTouche);
+    return () => {
+      window.removeEventListener("keydown", onTouche);
+      if (retourEnfantRef?.current === fermer) retourEnfantRef.current = null;
+    };
+  }, [showDetails, retourEnfantRef]);
+
   function handleDragEnd(_, info) {
-    if (showDetails) return;
+    if (showDetails || enVolRef.current) return;
     const vx = Math.abs(info.velocity.x);
     const vy = info.velocity.y;
     if      (info.offset.x > 60  || (vx > 400 && info.offset.x > 20))  flyOut("right");
@@ -295,6 +314,8 @@ const MovieCard = forwardRef(function MovieCard({ film, onSwipe, isTop }, ref) {
   }
 
   function flyOut(direction) {
+    if (enVolRef.current) return;
+    enVolRef.current = true;
     const targets = {
       right: { x: 600,  y: 0    },
       left:  { x: -600, y: 0    },
@@ -303,11 +324,11 @@ const MovieCard = forwardRef(function MovieCard({ film, onSwipe, isTop }, ref) {
     vibrerSucces();
     animate(x, targets[direction].x, { type: "spring", damping: 22, stiffness: 180 });
     animate(y, targets[direction].y, { type: "spring", damping: 22, stiffness: 180 });
-    setTimeout(() => onSwipe(direction), 260);
+    timerRef.current = setTimeout(() => onSwipe(direction), 260);
   }
 
   function handleKeyDown(e) {
-    if (showDetails) return;
+    if (showDetails || enVolRef.current) return;
     if (e.key === "ArrowRight") { e.preventDefault(); flyOut("right"); }
     if (e.key === "ArrowLeft")  { e.preventDefault(); flyOut("left");  }
     if (e.key === "ArrowUp")    { e.preventDefault(); flyOut("up");    }

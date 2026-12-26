@@ -554,7 +554,7 @@ code {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: var(--s-3);
+  gap: clamp(6px, 2.5vw, 14px);
   width: 100%;
 }
 
@@ -671,16 +671,14 @@ h1, h2, h3 {
   box-shadow: 0 0 0 2px var(--bg);
 }
 
-/* Cinq boutons dans la rangée : l'écart se resserre plutôt que les cibles.
-   À 360 px de large, un écart fixe de 12 px faisait déborder la rangée. */
-.actions-row { gap: clamp(6px, 2.5vw, 14px); }
-
+/* Cinq boutons dans la rangée : sur écran étroit on réduit les plus grands
+   tout en gardant les cibles secondaires à 48 px minimum. */
 @media (max-width: 380px) {
-  .action-btn--pass    { width: 58px; height: 58px; }
-  .action-btn--seen    { width: 50px; height: 50px; }
-  .action-btn--like    { width: 68px; height: 68px; }
+  .action-btn--pass    { width: 56px; height: 56px; }
+  .action-btn--seen    { width: 48px; height: 48px; }
+  .action-btn--like    { width: 66px; height: 66px; }
   .action-btn--undo,
-  .action-btn--filtres { width: 44px; height: 44px; }
+  .action-btn--filtres { width: var(--touch); height: var(--touch); }
 }
 
 /* ── Feuille remontante ────────────────────────────

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { IconeRecherche, IconeInfo, IconeCoeur, IconeOeil, IconeCroix, IconeCorbeille } from "./Icones";
 
 /* Chaque onglet porte l'icône de l'action qui y range un film : on retrouve
@@ -36,11 +36,19 @@ function FilmDetail({ film, ongletActif, onDeplacer, onSupprimer, onFermer }) {
 
         {/* Contenu */}
         <div style={{ display: "flex", gap: "16px", marginBottom: "20px" }}>
-          <img
-            src={`https://image.tmdb.org/t/p/w185${film.poster_path}`}
-            alt={`Affiche de ${film.title}`}
-            style={{ width: "90px", borderRadius: "var(--r-sm)", objectFit: "cover", flexShrink: 0, boxShadow: "var(--shadow-md)" }}
-          />
+          {film.poster_path ? (
+            <img
+              src={`https://image.tmdb.org/t/p/w185${film.poster_path}`}
+              alt={`Affiche de ${film.title}`}
+              style={{ width: "90px", borderRadius: "var(--r-sm)", objectFit: "cover", flexShrink: 0, boxShadow: "var(--shadow-md)" }}
+            />
+          ) : (
+            <div style={{
+              width: "90px", height: "135px", borderRadius: "var(--r-sm)", flexShrink: 0,
+              background: "var(--surface-3)", display: "flex", alignItems: "center", justifyContent: "center",
+              fontSize: "var(--t-2xl)",
+            }}>🎬</div>
+          )}
           <div style={{ flex: 1, minWidth: 0 }}>
             <h2 style={{ margin: "0 0 6px", fontSize: "var(--t-lg)", fontWeight: "700", color: "var(--text)", lineHeight: 1.3 }}>
               {film.title}
@@ -77,12 +85,12 @@ function FilmDetail({ film, ongletActif, onDeplacer, onSupprimer, onFermer }) {
                 background: "var(--surface-2)",
                 border: "1px solid var(--border)",
                 color: "var(--text)", borderRadius: "var(--r-sm)",
-                padding: "11px 16px", fontSize: "var(--t-sm)", fontWeight: "600",
+                padding: "11px 16px", minHeight: "var(--touch)", fontSize: "var(--t-sm)", fontWeight: "600",
                 cursor: "pointer", textAlign: "left",
                 display: "flex", alignItems: "center", gap: "10px",
               }}
             >
-              <span style={{ fontSize: "var(--t-md)" }}>{o.icon}</span>
+              <o.Icone taille={17} />
               <span>{o.label}</span>
             </button>
           ))}
@@ -94,7 +102,7 @@ function FilmDetail({ film, ongletActif, onDeplacer, onSupprimer, onFermer }) {
             background: "transparent",
             border: "1px solid var(--border-2)",
             color: "var(--text-3)", borderRadius: "var(--r-sm)",
-            padding: "11px 16px", fontSize: "var(--t-sm)",
+            padding: "11px 16px", minHeight: "var(--touch)", fontSize: "var(--t-sm)",
             cursor: "pointer", width: "100%",
             display: "inline-flex", alignItems: "center", justifyContent: "center", gap: "8px",
           }}
@@ -106,10 +114,22 @@ function FilmDetail({ film, ongletActif, onDeplacer, onSupprimer, onFermer }) {
   );
 }
 
-function MesFilms({ listes, onDeplacer, onSupprimer, isGuest }) {
+function MesFilms({ listes, onDeplacer, onSupprimer, isGuest, retourEnfantRef }) {
   const [ongletActif, setOngletActif] = useState("aVoir");
   const [recherche, setRecherche]     = useState("");
   const [filmDetail, setFilmDetail]   = useState(null);
+
+  useEffect(() => {
+    if (!filmDetail) return undefined;
+    const fermer = () => { setFilmDetail(null); return true; };
+    if (retourEnfantRef) retourEnfantRef.current = fermer;
+    const onTouche = e => { if (e.key === "Escape") setFilmDetail(null); };
+    window.addEventListener("keydown", onTouche);
+    return () => {
+      window.removeEventListener("keydown", onTouche);
+      if (retourEnfantRef?.current === fermer) retourEnfantRef.current = null;
+    };
+  }, [filmDetail, retourEnfantRef]);
 
   const films = (listes[ongletActif] || []).filter(f =>
     f.title.toLowerCase().includes(recherche.toLowerCase())
@@ -235,18 +255,26 @@ function MesFilms({ listes, onDeplacer, onSupprimer, isGuest }) {
                 display: "flex", flexDirection: "column", gap: "6px",
               }}
             >
-              <img
-                src={`https://image.tmdb.org/t/p/w185${film.poster_path}`}
-                alt={`Affiche de ${film.title}`}
-                style={{
-                  width: "100%", aspectRatio: "2/3", objectFit: "cover",
-                  borderRadius: "var(--r-sm)", display: "block",
-                  boxShadow: "var(--shadow-md)",
-                  transition: "transform 0.15s ease, box-shadow 0.15s ease",
-                }}
-                onMouseEnter={e => { e.currentTarget.style.transform = "scale(1.03)"; e.currentTarget.style.boxShadow = "var(--shadow-lg)"; }}
-                onMouseLeave={e => { e.currentTarget.style.transform = "scale(1)"; e.currentTarget.style.boxShadow = "var(--shadow-md)"; }}
-              />
+              {film.poster_path ? (
+                <img
+                  src={`https://image.tmdb.org/t/p/w185${film.poster_path}`}
+                  alt={`Affiche de ${film.title}`}
+                  style={{
+                    width: "100%", aspectRatio: "2/3", objectFit: "cover",
+                    borderRadius: "var(--r-sm)", display: "block",
+                    boxShadow: "var(--shadow-md)",
+                    transition: "transform 0.15s ease, box-shadow 0.15s ease",
+                  }}
+                  onMouseEnter={e => { e.currentTarget.style.transform = "scale(1.03)"; e.currentTarget.style.boxShadow = "var(--shadow-lg)"; }}
+                  onMouseLeave={e => { e.currentTarget.style.transform = "scale(1)"; e.currentTarget.style.boxShadow = "var(--shadow-md)"; }}
+                />
+              ) : (
+                <div style={{
+                  width: "100%", aspectRatio: "2/3", borderRadius: "var(--r-sm)",
+                  background: "var(--surface-3)", display: "flex", alignItems: "center", justifyContent: "center",
+                  fontSize: "var(--t-2xl)", boxShadow: "var(--shadow-md)",
+                }}>🎬</div>
+              )}
               <span style={{
                 fontSize: "var(--t-xs)", fontWeight: "500", color: "var(--text-2)",
                 lineHeight: 1.3, display: "-webkit-box",

@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from "react";
-import { IconeCroix, IconeCoeur, IconeRecherche } from "./Icones";
+import { IconeCroix, IconeCoeur, IconeOeil, IconeRecherche } from "./Icones";
 import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "framer-motion";
 
@@ -13,12 +13,27 @@ function formatDuree(min) {
 }
 
 /* ── Panneau détail film (réutilise le style BottomSheet) ── */
-function DetailFilm({ film, onClose }) {
+function DetailFilm({ film, onClose, retourEnfantRef }) {
   const [details, setDetails] = useState(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    if (!film) return undefined;
+    const fermer = () => { onClose(); return true; };
+    if (retourEnfantRef) retourEnfantRef.current = fermer;
+    const onTouche = e => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", onTouche);
+    return () => {
+      window.removeEventListener("keydown", onTouche);
+      if (retourEnfantRef?.current === fermer) retourEnfantRef.current = null;
+    };
+  }, [film, onClose, retourEnfantRef]);
+
+  useEffect(() => {
+    if (!film) return undefined;
     let cancelled = false;
+    setDetails(null);
+    setLoading(true);
     (async () => {
       try {
         const [dRes, cRes, vRes] = await Promise.all([
@@ -51,82 +66,89 @@ function DetailFilm({ film, onClose }) {
       if (!cancelled) setLoading(false);
     })();
     return () => { cancelled = true; };
-  }, [film.id]);
+  }, [film]);
 
   const sheet = (
     <AnimatePresence>
-      <motion.div
-        key="backdrop-detail"
-        initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-        onClick={onClose}
-        style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", backdropFilter: "blur(4px)", zIndex: 1200 }}
-      />
-      <motion.div
-        key="sheet-detail"
-        initial={{ y: "100%" }} animate={{ y: 0 }} exit={{ y: "100%" }}
-        transition={{ type: "spring", damping: 32, stiffness: 300 }}
-        onClick={e => e.stopPropagation()}
-        style={{
-          position: "fixed", left: 0, right: 0, bottom: 0, zIndex: 1201,
-          background: "var(--surface)", borderRadius: "20px 20px 0 0",
-          boxShadow: "0 -4px 40px rgba(0,0,0,0.5)",
-          maxHeight: "88vh", maxWidth: "650px", margin: "0 auto",
-          display: "flex", flexDirection: "column",
-        }}
-      >
-        {/* Handle */}
-        <div style={{ display: "flex", justifyContent: "center", padding: "12px 0 8px", flexShrink: 0 }}>
-          <div style={{ width: "40px", height: "4px", borderRadius: "2px", background: "var(--border-2)" }} />
-        </div>
-
-        {/* Header */}
-        <div style={{
-          display: "flex", alignItems: "center", justifyContent: "space-between",
-          padding: "0 20px 16px", flexShrink: 0, borderBottom: "1px solid var(--divider)",
-        }}>
-          <div style={{ minWidth: 0, paddingRight: "12px" }}>
-            <p style={{ margin: 0, fontSize: "var(--t-lg)", fontWeight: "700", color: "var(--text)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{film.title}</p>
-            {film.release_date && <p style={{ margin: "2px 0 0", fontSize: "var(--t-sm)", color: "var(--text-3)" }}>{film.release_date.slice(0, 4)}</p>}
-          </div>
-          <button onClick={onClose} style={{ background: "var(--surface-3)", border: "none", color: "var(--text-2)", width: "32px", height: "32px", borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", flexShrink: 0 }} aria-label="Fermer"><IconeCroix taille={15} /></button>
-        </div>
-
-        {/* Body */}
-        <div style={{ overflowY: "auto", padding: "var(--s-5)", flex: 1, WebkitOverflowScrolling: "touch" }}>
-          {loading ? (
-            <div style={{ display: "flex", justifyContent: "center", padding: "40px 0" }}>
-              <div style={{ width: "32px", height: "32px", border: "3px solid var(--border-2)", borderTopColor: "var(--accent)", borderRadius: "50%", animation: "spin 0.8s linear infinite" }} />
+      {film && (
+        <>
+          <motion.div
+            key="backdrop-detail"
+            initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+            onClick={onClose}
+            style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", backdropFilter: "blur(4px)", zIndex: 1200 }}
+          />
+          <motion.div
+            key="sheet-detail"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Détails de ${film.title}`}
+            initial={{ y: "100%" }} animate={{ y: 0 }} exit={{ y: "100%" }}
+            transition={{ type: "spring", damping: 32, stiffness: 300 }}
+            onClick={e => e.stopPropagation()}
+            style={{
+              position: "fixed", left: 0, right: 0, bottom: 0, zIndex: 1201,
+              background: "var(--surface)", borderRadius: "20px 20px 0 0",
+              boxShadow: "0 -4px 40px rgba(0,0,0,0.5)",
+              maxHeight: "88vh", maxWidth: "650px", margin: "0 auto",
+              display: "flex", flexDirection: "column",
+            }}
+          >
+            {/* Handle */}
+            <div style={{ display: "flex", justifyContent: "center", padding: "12px 0 8px", flexShrink: 0 }}>
+              <div style={{ width: "40px", height: "4px", borderRadius: "2px", background: "var(--border-2)" }} />
             </div>
-          ) : details && (
-            <>
-              {/* Meta pills */}
-              <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", marginBottom: "20px" }}>
-                {[details.annee, details.duree, details.note && `★ ${details.note}`].filter(Boolean).map(tag => (
-                  <span key={tag} style={{ background: "var(--surface-3)", border: "1px solid var(--border)", borderRadius: "var(--r-lg)", padding: "5px 12px", fontSize: "var(--t-sm)", color: "var(--text-2)", fontWeight: "500" }}>{tag}</span>
-                ))}
-              </div>
 
-              {/* Trailer */}
-              {details.trailerKey && (
-                <div style={{ marginBottom: "20px" }}>
-                  <SectionLabel>BANDE-ANNONCE</SectionLabel>
-                  <div style={{ position: "relative", paddingBottom: "56.25%", borderRadius: "var(--r-sm)", overflow: "hidden", background: "#000" }}>
-                    <iframe src={`https://www.youtube.com/embed/${details.trailerKey}?rel=0&modestbranding=1`} title="Bande-annonce" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowFullScreen style={{ position: "absolute", inset: 0, width: "100%", height: "100%", border: "none" }} />
-                  </div>
+            {/* Header */}
+            <div style={{
+              display: "flex", alignItems: "center", justifyContent: "space-between",
+              padding: "0 20px 16px", flexShrink: 0, borderBottom: "1px solid var(--divider)",
+            }}>
+              <div style={{ minWidth: 0, paddingRight: "12px" }}>
+                <p style={{ margin: 0, fontSize: "var(--t-lg)", fontWeight: "700", color: "var(--text)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{film.title}</p>
+                {film.release_date && <p style={{ margin: "2px 0 0", fontSize: "var(--t-sm)", color: "var(--text-3)" }}>{film.release_date.slice(0, 4)}</p>}
+              </div>
+              <button onClick={onClose} style={{ background: "var(--surface-3)", border: "none", color: "var(--text-2)", minWidth: "var(--touch)", minHeight: "var(--touch)", borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", flexShrink: 0 }} aria-label="Fermer"><IconeCroix taille={16} /></button>
+            </div>
+
+            {/* Body */}
+            <div style={{ overflowY: "auto", padding: "var(--s-5)", flex: 1, WebkitOverflowScrolling: "touch" }}>
+              {loading ? (
+                <div style={{ display: "flex", justifyContent: "center", padding: "40px 0" }}>
+                  <div style={{ width: "32px", height: "32px", border: "3px solid var(--border-2)", borderTopColor: "var(--accent)", borderRadius: "50%", animation: "spin 0.8s linear infinite" }} />
                 </div>
-              )}
+              ) : details && (
+                <>
+                  {/* Meta pills */}
+                  <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", marginBottom: "20px" }}>
+                    {[details.annee, details.duree, details.note && `★ ${details.note}`].filter(Boolean).map(tag => (
+                      <span key={tag} style={{ background: "var(--surface-3)", border: "1px solid var(--border)", borderRadius: "var(--r-lg)", padding: "5px 12px", fontSize: "var(--t-sm)", color: "var(--text-2)", fontWeight: "500" }}>{tag}</span>
+                    ))}
+                  </div>
 
-              {details.genres    && <DetailSection label="GENRES"      value={details.genres} />}
-              <div style={{ marginBottom: "20px" }}>
-                <SectionLabel>SYNOPSIS</SectionLabel>
-                <p style={{ margin: 0, fontSize: "var(--t-sm)", lineHeight: "1.65", color: "var(--text-2)" }}>{details.synopsis}</p>
-              </div>
-              {details.realisateur && <DetailSection label="RÉALISATEUR" value={details.realisateur} />}
-              {details.acteurs     && <DetailSection label="ACTEURS"     value={details.acteurs} />}
-            </>
-          )}
-        </div>
-      </motion.div>
+                  {/* Trailer */}
+                  {details.trailerKey && (
+                    <div style={{ marginBottom: "20px" }}>
+                      <SectionLabel>BANDE-ANNONCE</SectionLabel>
+                      <div style={{ position: "relative", paddingBottom: "56.25%", borderRadius: "var(--r-sm)", overflow: "hidden", background: "#000" }}>
+                        <iframe src={`https://www.youtube.com/embed/${details.trailerKey}?rel=0&modestbranding=1`} title="Bande-annonce" referrerPolicy="strict-origin-when-cross-origin" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowFullScreen style={{ position: "absolute", inset: 0, width: "100%", height: "100%", border: "none" }} />
+                      </div>
+                    </div>
+                  )}
+
+                  {details.genres    && <DetailSection label="GENRES"      value={details.genres} />}
+                  <div style={{ marginBottom: "20px" }}>
+                    <SectionLabel>SYNOPSIS</SectionLabel>
+                    <p style={{ margin: 0, fontSize: "var(--t-sm)", lineHeight: "1.65", color: "var(--text-2)" }}>{details.synopsis}</p>
+                  </div>
+                  {details.realisateur && <DetailSection label="RÉALISATEUR" value={details.realisateur} />}
+                  {details.acteurs     && <DetailSection label="ACTEURS"     value={details.acteurs} />}
+                </>
+              )}
+            </div>
+          </motion.div>
+        </>
+      )}
     </AnimatePresence>
   );
 
@@ -158,76 +180,78 @@ function ListeBadge({ liste }) {
 }
 
 /* ── Ligne résultat ── */
-function LigneFilm({ film, listes, onAVoir, onPasInteresse, onDejaVu }) {
-  const [detail, setDetail] = useState(false);
-
+function LigneFilm({ film, listes, onAVoir, onPasInteresse, onDejaVu, onOuvrirDetail }) {
   const dansList = listes.aVoir.some(f => f.id === film.id)       ? "aVoir"
                  : listes.pasInteresse.some(f => f.id === film.id) ? "pasInteresse"
                  : listes.dejavu.some(f => f.id === film.id)       ? "dejavu"
                  : null;
 
   return (
-    <>
+    <div style={{
+      display: "flex", alignItems: "center", gap: "14px",
+      padding: "12px 0",
+      borderBottom: "1px solid var(--divider)",
+      cursor: "pointer",
+    }}
+      onClick={() => onOuvrirDetail(film)}
+    >
+      {/* Affiche */}
       <div style={{
-        display: "flex", alignItems: "center", gap: "14px",
-        padding: "12px 0",
-        borderBottom: "1px solid var(--divider)",
-        cursor: "pointer",
-      }}
-        onClick={() => setDetail(true)}
-      >
-        {/* Affiche */}
-        <div style={{
-          width: "52px", height: "78px", flexShrink: 0,
-          borderRadius: "var(--r-xs)", overflow: "hidden",
-          background: "var(--surface-3)",
-          boxShadow: "0 2px 8px rgba(0,0,0,0.35)",
-        }}>
-          {film.poster_path
-            ? <img src={`https://image.tmdb.org/t/p/w92${film.poster_path}`} alt="" style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
-            : <div style={{ width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "var(--t-xl)" }}>🎬</div>
-          }
-        </div>
-
-        {/* Texte */}
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <p style={{ margin: "0 0 3px", fontWeight: "600", fontSize: "var(--t-md)", color: "var(--text)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-            {film.title}
-          </p>
-          <p style={{ margin: "0 0 6px", fontSize: "var(--t-xs)", color: "var(--text-3)" }}>
-            {[film.release_date?.slice(0, 4), film.vote_average > 0 && `⭐ ${film.vote_average.toFixed(1)}`].filter(Boolean).join("  ·  ")}
-          </p>
-          {dansList
-            ? <ListeBadge liste={dansList} />
-            : (
-              <div style={{ display: "flex", gap: "8px" }} onClick={e => e.stopPropagation()}>
-                <button
-                  onClick={() => onPasInteresse(film)}
-                  style={{ ...pillBtn, color: "var(--text-3)", borderColor: "var(--border-2)" }}
-                ><IconeCroix taille={14} /> Passer</button>
-                <button
-                  onClick={() => onAVoir(film)}
-                  style={{ ...pillBtn, color: "var(--green-txt)", borderColor: "var(--green)", background: "rgba(34,197,94,0.08)" }}
-                ><IconeCoeur taille={14} /> À voir</button>
-              </div>
-            )
-          }
-        </div>
-
-        {/* Flèche */}
-        <span style={{ color: "var(--text-4)", fontSize: "var(--t-md)", flexShrink: 0 }}>›</span>
+        width: "52px", height: "78px", flexShrink: 0,
+        borderRadius: "var(--r-xs)", overflow: "hidden",
+        background: "var(--surface-3)",
+        boxShadow: "0 2px 8px rgba(0,0,0,0.35)",
+      }}>
+        {film.poster_path
+          ? <img src={`https://image.tmdb.org/t/p/w92${film.poster_path}`} alt="" style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
+          : <div style={{ width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "var(--t-xl)" }}>🎬</div>
+        }
       </div>
 
-      {detail && <DetailFilm film={film} onClose={() => setDetail(false)} />}
-    </>
+      {/* Texte */}
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <p style={{ margin: "0 0 3px", fontWeight: "600", fontSize: "var(--t-md)", color: "var(--text)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+          {film.title}
+        </p>
+        <p style={{ margin: "0 0 6px", fontSize: "var(--t-xs)", color: "var(--text-3)" }}>
+          {[film.release_date?.slice(0, 4), film.vote_average > 0 && `⭐ ${film.vote_average.toFixed(1)}`].filter(Boolean).join("  ·  ")}
+        </p>
+        {dansList
+          ? <ListeBadge liste={dansList} />
+          : (
+            <div style={{ display: "flex", flexWrap: "wrap", gap: "6px" }} onClick={e => e.stopPropagation()}>
+              <button
+                onClick={() => onPasInteresse(film)}
+                style={{ ...pillBtn, color: "var(--text-3)", borderColor: "var(--border-2)" }}
+              ><IconeCroix taille={13} /> Passer</button>
+              <button
+                onClick={() => onDejaVu(film)}
+                style={{ ...pillBtn, color: "var(--blue-txt)", borderColor: "var(--blue)", background: "rgb(var(--accent-rvb) / 0.08)" }}
+              ><IconeOeil taille={13} /> Déjà vu</button>
+              <button
+                onClick={() => onAVoir(film)}
+                style={{ ...pillBtn, color: "var(--green-txt)", borderColor: "var(--green)", background: "rgba(34,197,94,0.08)" }}
+              ><IconeCoeur taille={13} /> À voir</button>
+            </div>
+          )
+        }
+      </div>
+
+      {/* Flèche */}
+      <span style={{ color: "var(--text-4)", fontSize: "var(--t-md)", flexShrink: 0 }}>›</span>
+    </div>
   );
 }
 
 const pillBtn = {
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "5px",
   background: "transparent",
   border: "1px solid",
   borderRadius: "var(--r-lg)",
-  padding: "4px 12px",
+  padding: "6px 11px",
+  minHeight: "34px",
   fontSize: "var(--t-xs)",
   fontWeight: "600",
   cursor: "pointer",
@@ -235,11 +259,12 @@ const pillBtn = {
 };
 
 /* ── Composant principal Recherche ── */
-export default function Recherche({ onFermer, listes, onAVoir, onPasInteresse, onDejaVu, dejaSwiped }) {
-  const [query, setQuery]       = useState("");
+export default function Recherche({ onFermer, listes, onAVoir, onPasInteresse, onDejaVu, retourEnfantRef }) {
+  const [query, setQuery]         = useState("");
   const [resultats, setResultats] = useState([]);
-  const [loading, setLoading]   = useState(false);
+  const [loading, setLoading]     = useState(false);
   const [hasSearched, setHasSearched] = useState(false);
+  const [filmDetail, setFilmDetail]   = useState(null);
   const inputRef = useRef(null);
   const timer    = useRef(null);
 
@@ -248,19 +273,21 @@ export default function Recherche({ onFermer, listes, onAVoir, onPasInteresse, o
   useEffect(() => {
     clearTimeout(timer.current);
     if (!query.trim()) { setResultats([]); setHasSearched(false); return; }
+    const ctrl = new AbortController();
     timer.current = setTimeout(async () => {
       setLoading(true);
       setHasSearched(true);
       try {
-        const res  = await fetch(`https://api.themoviedb.org/3/search/movie?api_key=${KEY}&language=fr-FR&query=${encodeURIComponent(query.trim())}&page=1`);
+        const res  = await fetch(`https://api.themoviedb.org/3/search/movie?api_key=${KEY}&language=fr-FR&query=${encodeURIComponent(query.trim())}&page=1`, { signal: ctrl.signal });
         const data = await res.json();
         setResultats(data.results?.filter(f => f.poster_path) ?? []);
-      } catch {
+      } catch (e) {
+        if (e?.name === "AbortError") return;
         setResultats([]);
       }
       setLoading(false);
     }, 380);
-    return () => clearTimeout(timer.current);
+    return () => { clearTimeout(timer.current); ctrl.abort(); };
   }, [query]);
 
   return (
@@ -378,12 +405,14 @@ export default function Recherche({ onFermer, listes, onAVoir, onPasInteresse, o
                 onAVoir={f => { onAVoir(f); }}
                 onPasInteresse={f => { onPasInteresse(f); }}
                 onDejaVu={f => { onDejaVu(f); }}
+                onOuvrirDetail={setFilmDetail}
               />
             ))}
           </div>
         )}
       </div>
     </motion.div>
+    <DetailFilm film={filmDetail} onClose={() => setFilmDetail(null)} retourEnfantRef={retourEnfantRef} />
     </motion.div>
   );
 }

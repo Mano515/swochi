@@ -25,7 +25,7 @@
     "web-vitals": "^2.1.4"
   },
   "engines": {
-    "node": "20.x"
+    "node": ">=20"
   },
   "scripts": {
     "start": "react-scripts start",

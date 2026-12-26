@@ -23,22 +23,27 @@ service cloud.firestore {
 
     // ── Demandes d'amis ───────────────────────────────────────────────────────
     match /friendRequests/{requestId} {
-      // Lecture : tout utilisateur connecté
-      // (Firestore ne supporte pas les conditions OR sur les requêtes de collection)
-      allow read: if request.auth != null;
+      // Lecture : uniquement l'expéditeur ou le destinataire
+      // (Match.js interroge séparément fromUid == uid et toUid == uid)
+      allow read: if request.auth != null && (
+        resource.data.fromUid == request.auth.uid ||
+        resource.data.toUid   == request.auth.uid
+      );
 
       // Création : je ne peux envoyer qu'en mon nom
       allow create: if request.auth != null
                     && request.resource.data.fromUid == request.auth.uid
+                    && request.resource.data.toUid   != request.auth.uid
                     && request.resource.data.status  == "pending"
                     && request.resource.data.fromUsername is string
                     && request.resource.data.toUsername   is string;
 
-      // Mise à jour : le destinataire peut accepter, l'expéditeur peut annuler
-      allow update: if request.auth != null && (
-        resource.data.toUid   == request.auth.uid ||
-        resource.data.fromUid == request.auth.uid
-      );
+      // Mise à jour : le destinataire peut accepter sans altérer les identifiants
+      allow update: if request.auth != null
+                    && resource.data.toUid == request.auth.uid
+                    && request.resource.data.fromUid == resource.data.fromUid
+                    && request.resource.data.toUid   == resource.data.toUid
+                    && request.resource.data.status  == "accepted";
 
       // Suppression : l'une ou l'autre partie peut refuser / supprimer
       allow delete: if request.auth != null && (

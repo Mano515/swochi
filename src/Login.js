@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { IconeCroix } from "./Icones";
 import { auth } from "./firebase";
 import { createUserWithEmailAndPassword, signInWithEmailAndPassword, GoogleAuthProvider, signInWithPopup, signInWithCredential } from "firebase/auth";
@@ -49,6 +49,13 @@ function Login({ onLogin, onGuest, onFermer, asPage }) {
 
   const isModal = !!onFermer && !asPage;
 
+  useEffect(() => {
+    if (!isModal) return undefined;
+    const onTouche = e => { if (e.key === "Escape") onFermer(); };
+    window.addEventListener("keydown", onTouche);
+    return () => window.removeEventListener("keydown", onTouche);
+  }, [isModal, onFermer]);
+
   const wrapper = isModal ? {
     position: "fixed", inset: 0, zIndex: 1000,
     background: "rgba(0,0,0,0.6)",
@@ -86,10 +93,10 @@ function Login({ onLogin, onGuest, onFermer, asPage }) {
       }}>
         {isModal && (
           <button onClick={onFermer} style={{
-            position: "absolute", top: "14px", right: "14px",
+            position: "absolute", top: "10px", right: "10px",
             background: "var(--surface-2)", border: "1px solid var(--border)",
             color: "var(--text-3)", borderRadius: "50%",
-            width: "30px", height: "30px", cursor: "pointer",
+            minWidth: "var(--touch)", minHeight: "var(--touch)", cursor: "pointer",
             display: "flex", alignItems: "center", justifyContent: "center",
             fontSize: "var(--t-sm)",
           }} aria-label="Fermer"><IconeCroix taille={16} /></button>

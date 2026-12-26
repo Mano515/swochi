@@ -22,6 +22,7 @@ function useConfettis(actif) {
       couleur: couleurs[Math.floor(Math.random() * couleurs.length)],
       taille: 6 + Math.random() * 8,
       rotation: Math.random() * 360,
+      rond: Math.random() > 0.5,
     }));
     setConfettis(items);
     const t = setTimeout(() => setConfettis([]), 4000);
@@ -189,12 +190,14 @@ function VueAjouter({ myUid, myUsername, onRetour }) {
   const [loading, setLoading]             = useState(false);
   const [loadingAction, setLoadingAction] = useState(false);
   const [succès, setSuccès]               = useState(false);
+  const [erreurEnvoi, setErreurEnvoi]     = useState("");
 
   async function chercher() {
     if (!pseudo.trim()) return;
     setLoading(true);
     setResultat(null);
     setSuccès(false);
+    setErreurEnvoi("");
     const cible = pseudo.trim().toLowerCase().replace(/^@/, "");
     if (cible === myUsername) {
       setResultat({ etat: "soi_meme" });
@@ -234,6 +237,7 @@ function VueAjouter({ myUid, myUsername, onRetour }) {
 
   async function envoyerDemande(cibleUid, cibleUsername) {
     setLoadingAction(true);
+    setErreurEnvoi("");
     try {
       await addDoc(collection(db, "friendRequests"), {
         fromUid:      myUid,
@@ -245,7 +249,10 @@ function VueAjouter({ myUid, myUsername, onRetour }) {
       });
       setSuccès(true);
       setResultat(r => ({ ...r, etat: "envoyée" }));
-    } catch { /* silencieux */ }
+    } catch (e) {
+      console.error("Erreur envoi demande:", e);
+      setErreurEnvoi("Impossible d'envoyer la demande, réessaie.");
+    }
     setLoadingAction(false);
   }
 
@@ -321,7 +328,7 @@ function VueAjouter({ myUid, myUsername, onRetour }) {
           )}
           {resultat.etat === "permission" && (
             <p style={{ color: "var(--amber-txt)", margin: 0, fontSize: "var(--t-sm)" }}>
-              Index Firestore manquant — crée l'index <strong>fromUid + toUid</strong> dans la Firebase Console.
+              Accès refusé par Firestore. Vérifie ta connexion ou les règles de sécurité.
             </p>
           )}
           {resultat.etat === "ami" && (
@@ -356,24 +363,31 @@ function VueAjouter({ myUid, myUsername, onRetour }) {
             </div>
           )}
           {resultat.etat === "aucun" && (
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px" }}>
-              <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
-                <Avatar username={resultat.username} />
-                <p style={{ margin: 0, fontWeight: "700", color: "var(--text)" }}>@{resultat.username}</p>
+            <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
+                  <Avatar username={resultat.username} />
+                  <p style={{ margin: 0, fontWeight: "700", color: "var(--text)" }}>@{resultat.username}</p>
+                </div>
+                <button
+                  onClick={() => envoyerDemande(resultat.uid, resultat.username)}
+                  disabled={loadingAction}
+                  style={{
+                    background: "var(--accent)", color: "white",
+                    border: "none", borderRadius: "var(--r-lg)",
+                    padding: "0 16px", minHeight: "var(--touch)", fontSize: "var(--t-sm)",
+                    fontWeight: "700", cursor: "pointer",
+                    opacity: loadingAction ? 0.7 : 1, flexShrink: 0,
+                  }}
+                >
+                  {loadingAction ? "…" : "Ajouter"}
+                </button>
               </div>
-              <button
-                onClick={() => envoyerDemande(resultat.uid, resultat.username)}
-                disabled={loadingAction}
-                style={{
-                  background: "var(--accent)", color: "white",
-                  border: "none", borderRadius: "var(--r-lg)",
-                  padding: "8px 16px", fontSize: "var(--t-sm)",
-                  fontWeight: "700", cursor: "pointer",
-                  opacity: loadingAction ? 0.7 : 1, flexShrink: 0,
-                }}
-              >
-                {loadingAction ? "…" : "Ajouter"}
-              </button>
+              {erreurEnvoi && (
+                <p role="alert" style={{ margin: 0, color: "var(--red-txt)", fontSize: "var(--t-sm)" }}>
+                  {erreurEnvoi}
+                </p>
+              )}
             </div>
           )}
         </div>
@@ -424,7 +438,7 @@ function VueComparer({ ami, listesUser, onRetour }) {
             position: "fixed", top: "-10px", left: `${c.x}vw`,
             width: c.taille, height: c.taille,
             background: c.couleur,
-            borderRadius: Math.random() > 0.5 ? "50%" : "2px",
+            borderRadius: c.rond ? "50%" : "2px",
             animation: `tomber ${c.duree}s ${c.delai}s ease-in forwards`,
             transform: `rotate(${c.rotation}deg)`,
             zIndex: 999, pointerEvents: "none",
@@ -488,11 +502,15 @@ function VueComparer({ ami, listesUser, onRetour }) {
                   borderRadius: "var(--r-md)", padding: "14px", marginBottom: "12px",
                   animation: "slideUp 0.25s ease-out",
                 }}>
-                  <img
-                    src={`https://image.tmdb.org/t/p/w92${filmTire.poster_path}`}
-                    alt={`Affiche de ${filmTire.title}`}
-                    style={{ borderRadius: "var(--r-xs)", width: "54px", flexShrink: 0 }}
-                  />
+                  {filmTire.poster_path ? (
+                    <img
+                      src={`https://image.tmdb.org/t/p/w92${filmTire.poster_path}`}
+                      alt={`Affiche de ${filmTire.title}`}
+                      style={{ borderRadius: "var(--r-xs)", width: "54px", flexShrink: 0 }}
+                    />
+                  ) : (
+                    <div style={{ width: "54px", height: "81px", borderRadius: "var(--r-xs)", background: "var(--surface-3)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>🎬</div>
+                  )}
                   <div>
                     <p style={{ margin: "0 0 4px", fontSize: "var(--t-xs)", color: "var(--amber-txt)", fontWeight: "700", letterSpacing: "0.8px", textTransform: "uppercase" }}>
                       Ce soir on regarde
@@ -511,11 +529,15 @@ function VueComparer({ ami, listesUser, onRetour }) {
                     borderRadius: "var(--r-sm)", padding: "10px",
                     transition: "all 0.2s",
                   }}>
-                    <img
-                      src={`https://image.tmdb.org/t/p/w92${film.poster_path}`}
-                      alt={`Affiche de ${film.title}`}
-                      style={{ borderRadius: "var(--r-xs)", width: "44px", flexShrink: 0 }}
-                    />
+                    {film.poster_path ? (
+                      <img
+                        src={`https://image.tmdb.org/t/p/w92${film.poster_path}`}
+                        alt={`Affiche de ${film.title}`}
+                        style={{ borderRadius: "var(--r-xs)", width: "44px", flexShrink: 0 }}
+                      />
+                    ) : (
+                      <div style={{ width: "44px", height: "66px", borderRadius: "var(--r-xs)", background: "var(--surface-3)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>🎬</div>
+                    )}
                     <span style={{ fontSize: "var(--t-sm)", color: "var(--text)", fontWeight: "500" }}>{film.title}</span>
                   </div>
                 ))}
@@ -530,13 +552,22 @@ function VueComparer({ ami, listesUser, onRetour }) {
 
 // ─── Composant principal ──────────────────────────────────────────────────────
 
-function Match({ user, username, listesUser, isGuest, onSeConnecter }) {
+function Match({ user, username, listesUser, isGuest, onSeConnecter, retourEnfantRef }) {
   const [vue, setVue]                       = useState("amis");
   const [amis, setAmis]                     = useState([]);
   const [demandesRecues, setDemandesRecues] = useState([]);
   const [amiSelectionne, setAmiSelectionne] = useState(null);
   const [copied, setCopied]                 = useState(null); // "pseudo" | "partage" | null
   const [chargement, setChargement]         = useState(!isGuest);
+
+  useEffect(() => {
+    if (vue === "amis") return undefined;
+    const fermer = () => { setVue("amis"); return true; };
+    if (retourEnfantRef) retourEnfantRef.current = fermer;
+    return () => {
+      if (retourEnfantRef?.current === fermer) retourEnfantRef.current = null;
+    };
+  }, [vue, retourEnfantRef]);
 
   const chargerAmis = useCallback(async () => {
     if (!user || isGuest) return;

@@ -36,6 +36,60 @@ const NAV_ITEMS = [
 
 const LISTES_VIDES = { aVoir: [], pasInteresse: [], dejavu: [] };
 
+// Lecture sûre du localStorage : un JSON corrompu ne doit pas casser le démarrage.
+function lireStockageJson(cle, defaut) {
+  try {
+    const brut = localStorage.getItem(cle);
+    if (!brut) return defaut;
+    const val = JSON.parse(brut);
+    return val ?? defaut;
+  } catch {
+    return defaut;
+  }
+}
+
+// Ne stocke que les champs utiles à MesFilms, Match et Profil pour éviter
+// d'approcher la limite de 1 Mo d'un document Firestore.
+function compacterFilm(f) {
+  return {
+    id: f.id,
+    title: f.title,
+    poster_path: f.poster_path || null,
+    release_date: f.release_date || "",
+    vote_average: f.vote_average || 0,
+    overview: f.overview || "",
+    genre_ids: Array.isArray(f.genre_ids) ? f.genre_ids : [],
+  };
+}
+
+// Fusionne des listes invité dans un compte existant sans créer de doublons.
+function fusionnerListes(base, invite) {
+  const b = {
+    aVoir: base?.aVoir || [],
+    pasInteresse: base?.pasInteresse || [],
+    dejavu: base?.dejavu || [],
+  };
+  if (!invite) return { listes: b, modifie: false };
+  const deja = new Set([
+    ...b.aVoir, ...b.pasInteresse, ...b.dejavu,
+  ].map(f => f.id));
+  let modifie = false;
+  const resultat = {
+    aVoir: [...b.aVoir],
+    pasInteresse: [...b.pasInteresse],
+    dejavu: [...b.dejavu],
+  };
+  for (const cle of ["aVoir", "pasInteresse", "dejavu"]) {
+    for (const f of invite[cle] || []) {
+      if (!f || deja.has(f.id)) continue;
+      deja.add(f.id);
+      resultat[cle].push(compacterFilm(f));
+      modifie = true;
+    }
+  }
+  return { listes: resultat, modifie };
+}
+
 // ─── App ─────────────────────────────────────────────────────────────────────
 
 function App() {
@@ -75,10 +129,12 @@ function App() {
   const [toast, setToast]                 = useState(null);
 
   // Refs (pas de re-render nécessaire)
-  const fetchIdRef   = useRef(0);   // annule les fetchs obsolètes
-  const swipesInvite = useRef(0);   // compte les swipes en mode invité
-  const toastTimer   = useRef(null);
-  const carteRef     = useRef(null);   // pilote l'animation de la carte du dessus
+  const fetchIdRef       = useRef(0);   // annule les fetchs obsolètes
+  const swipesInvite     = useRef(0);   // compte les swipes en mode invité
+  const toastTimer       = useRef(null);
+  const carteRef         = useRef(null);   // pilote l'animation de la carte du dessus
+  const retourEnfantRef  = useRef(null);   // ferme un sous-panneau ouvert (fiche film, sous-vue amis)
+  const listesInviteRef  = useRef(null);   // conserve les swipes invité le temps de choisir un pseudo
 
   // ── Utilitaires ─────────────────────────────────────────────────────────────
 
@@ -112,9 +168,10 @@ function App() {
     setMenuOuvert(false);
   }
 
-  // Bouton retour Android : on ferme d'abord ce qui est ouvert, puis on
-  // revient sur Découvrir. Si rien à fermer, false → Android quitte l'app.
+  // Bouton retour Android : on ferme d'abord le sous-panneau éventuel, puis
+  // les modales, puis on revient sur Découvrir. Si rien à fermer, false ferme l'app.
   useBoutonRetour(() => {
+    if (retourEnfantRef.current?.()) return true;
     if (menuOuvert)         { setMenuOuvert(false);       return true; }
     if (rechercheOuverte)   { setRechercheOuverte(false); return true; }
     if (filtresOuverts)     { setFiltresOuverts(false);   return true; }
@@ -161,8 +218,9 @@ function App() {
 
   useEffect(() => {
     fetch(`https://api.themoviedb.org/3/genre/movie/list?api_key=${TMDB_KEY}&language=fr-FR`)
-      .then(r => r.json())
-      .then(data => setGenres(data.genres || []));
+      .then(r => { if (!r.ok) throw new Error("genres"); return r.json(); })
+      .then(data => setGenres(data.genres || []))
+      .catch(() => { /* hors ligne : le reste de l'app reste utilisable */ });
   }, []);
 
   // ── Données utilisateur connecté ─────────────────────────────────────────────
@@ -171,33 +229,52 @@ function App() {
   useEffect(() => {
     if (!user) return;
     setIsGuest(false);
-    localStorage.removeItem("swochi_guest_listes");
-    localStorage.removeItem("swochi_guest_swiped");
+    const guestListes = lireStockageJson("swochi_guest_listes", null);
 
     getDoc(doc(db, "users", user.uid))
       .catch(() => afficherToast("Impossible de charger vos données. Vérifiez votre connexion."))
-      .then(snap => {
+      .then(async snap => {
         if (!snap) { setLoadingUserData(false); return; }
 
-        const listesExistantes = snap.exists() && snap.data().listes
+        const aUnPseudo = snap.exists() && Boolean(snap.data().username);
+        const listesBase = snap.exists() && snap.data().listes
           ? snap.data().listes
           : LISTES_VIDES;
 
+        if (!aUnPseudo) {
+          // Nouveau compte : on garde les swipes invité pour les sauvegarder
+          // dès la validation du pseudo dans handleChoisirUsername.
+          listesInviteRef.current = guestListes;
+          setListes(listesBase);
+          setDejaSwiped([]);
+          setUsername("");
+          setLoadingUserData(false);
+          return;
+        }
+
+        // Compte existant : on fusionne d'éventuels swipes faits en mode invité.
+        const { listes: listesFusionnees, modifie } = fusionnerListes(listesBase, guestListes);
+        localStorage.removeItem("swochi_guest_listes");
+        localStorage.removeItem("swochi_guest_swiped");
+        listesInviteRef.current = null;
+
+        if (modifie) {
+          updateDoc(doc(db, "users", user.uid), { listes: listesFusionnees }).catch(() => {});
+        }
+
         const idsDejaSwiped = [
-          ...listesExistantes.aVoir,
-          ...listesExistantes.pasInteresse,
-          ...listesExistantes.dejavu,
+          ...listesFusionnees.aVoir,
+          ...listesFusionnees.pasInteresse,
+          ...listesFusionnees.dejavu,
         ].map(f => f.id);
 
-        setListes(listesExistantes);
+        setListes(listesFusionnees);
         setDejaSwiped(idsDejaSwiped);
-        setUsername(snap.exists() ? (snap.data().username || "") : "");
+        setUsername(snap.data().username);
 
-        if (snap.exists() && snap.data().username) {
-          const pageRestauree = parseInt(localStorage.getItem("swochi_page") || "1", 10);
-          chargerFilms(pageRestauree, idsDejaSwiped, [], filtres);
-          if (!localStorage.getItem("swochi_onboarded")) setShowOnboarding(true);
-        }
+        const pageRestauree = parseInt(localStorage.getItem("swochi_page") || "1", 10);
+        chargerFilms(pageRestauree, idsDejaSwiped, [], filtres, listesFusionnees.aVoir);
+        if (!localStorage.getItem("swochi_onboarded")) setShowOnboarding(true);
 
         setLoadingUserData(false);
       });
@@ -211,8 +288,8 @@ function App() {
     if (loading)  return; // attendre la réponse Firebase
     if (user)     return; // Firebase a confirmé un compte → pas de mode invité
 
-    const savedListes = JSON.parse(localStorage.getItem("swochi_guest_listes") || "null") || LISTES_VIDES;
-    const savedSwiped = JSON.parse(localStorage.getItem("swochi_guest_swiped") || "[]");
+    const savedListes = lireStockageJson("swochi_guest_listes", null) || LISTES_VIDES;
+    const savedSwiped = lireStockageJson("swochi_guest_swiped", []);
 
     setListes(savedListes);
     setDejaSwiped(savedSwiped);
@@ -221,21 +298,25 @@ function App() {
     setHistorique([]);
     swipesInvite.current = 0;
     const pageRestauree = parseInt(localStorage.getItem("swochi_page") || "1", 10);
-    chargerFilms(pageRestauree, savedSwiped, [], filtres);
+    chargerFilms(pageRestauree, savedSwiped, [], filtres, savedListes.aVoir);
     if (!localStorage.getItem("swochi_onboarded")) setShowOnboarding(true);
   }, [isGuest, loading, user]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Chargement des films ─────────────────────────────────────────────────────
 
   async function fetchPage(numPage, f) {
-    const data = await fetch(urlDiscover(f, numPage, TMDB_KEY)).then(r => r.json());
+    const r = await fetch(urlDiscover(f, numPage, TMDB_KEY));
+    if (!r.ok) throw new Error(`TMDB ${r.status}`);
+    const data = await r.json();
     return data.results ?? [];
   }
 
   // Récupère les recommandations TMDB basées sur un film aimé
   async function fetchRecommandations(filmId) {
     const url = `https://api.themoviedb.org/3/movie/${filmId}/recommendations?api_key=${TMDB_KEY}&language=fr-FR&page=1`;
-    const data = await fetch(url).then(r => r.json());
+    const r = await fetch(url);
+    if (!r.ok) return [];
+    const data = await r.json();
     return data.results ?? [];
   }
 
@@ -245,7 +326,7 @@ function App() {
   //                                 complétées par le catalogue ;
   //   • filtres posés             → catalogue seul, sinon les recommandations
   //                                 ramèneraient des films hors critères.
-  async function chargerFilms(pageDebut, swipes, filmsExistants, f) {
+  async function chargerFilms(pageDebut, swipes, filmsExistants, f, filmsAimesParam) {
     fetchIdRef.current += 1;
     const monId = fetchIdRef.current;
     setLoadingFilms(true);
@@ -255,9 +336,9 @@ function App() {
       const vus        = new Set(swipes);   // déjà swipés + déjà retenus ici
       let pageCourante = pageDebut;
 
-      // Retient un film s'il n'a pas déjà été vu ou collecté dans ce chargement.
+      // Retient un film s'il a une affiche et n'a pas déjà été vu ou collecté.
       const retenir = film => {
-        if (vus.has(film.id)) return;
+        if (!film || !film.poster_path || vus.has(film.id)) return;
         vus.add(film.id);
         nouveaux.push(film);
       };
@@ -278,7 +359,7 @@ function App() {
       } else {
         // ── Étape 1 : recommandations personnalisées ──────────────────────────
         // Seulement si l'utilisateur a des films aimés et qu'aucun filtre n'est posé
-        const filmsAimes = listes.aVoir;
+        const filmsAimes = filmsAimesParam ?? listes.aVoir;
         if (filmsAimes.length >= 2 && aucunFiltre(f)) {
           // On prend les 5 derniers films aimés (goûts les plus récents)
           const echantillon = filmsAimes.slice(-5).reverse();
@@ -345,6 +426,7 @@ function App() {
     if (!/^[a-z0-9_]+$/.test(pseudo))   return setUsernameError("Lettres, chiffres et _ uniquement.");
 
     try {
+      const { listes: listesInitiales } = fusionnerListes(LISTES_VIDES, listesInviteRef.current);
       await runTransaction(db, async (tx) => {
         const usernameRef  = doc(db, "usernames", pseudo);
         const usernameSnap = await tx.get(usernameRef);
@@ -353,11 +435,21 @@ function App() {
         tx.set(doc(db, "users", user.uid), {
           email: user.email,
           username: pseudo,
-          listes: LISTES_VIDES,
+          listes: listesInitiales,
         });
       });
+      localStorage.removeItem("swochi_guest_listes");
+      localStorage.removeItem("swochi_guest_swiped");
+      listesInviteRef.current = null;
+      const idsInit = [
+        ...listesInitiales.aVoir,
+        ...listesInitiales.pasInteresse,
+        ...listesInitiales.dejavu,
+      ].map(f => f.id);
+      setListes(listesInitiales);
+      setDejaSwiped(idsInit);
       setUsername(pseudo);
-      chargerFilms(1, [], [], filtres);
+      chargerFilms(1, idsInit, [], filtres, listesInitiales.aVoir);
       if (!localStorage.getItem("swochi_onboarded")) setShowOnboarding(true);
     } catch (e) {
       setUsernameError(e.message || "Une erreur est survenue, réessayez.");
@@ -368,18 +460,20 @@ function App() {
 
   function handleSwipe(direction) {
     const film = films[index];
+    if (!film) return;
+    const filmCompact = compacterFilm(film);
 
     // Mettre à jour la liste correspondante
     const newListes = { ...listes };
-    if (direction === "right") newListes.aVoir        = [...listes.aVoir, film];
-    if (direction === "left")  newListes.pasInteresse = [...listes.pasInteresse, film];
-    if (direction === "up")    newListes.dejavu        = [...listes.dejavu, film];
+    if (direction === "right") newListes.aVoir        = [...listes.aVoir, filmCompact];
+    if (direction === "left")  newListes.pasInteresse = [...listes.pasInteresse, filmCompact];
+    if (direction === "up")    newListes.dejavu        = [...listes.dejavu, filmCompact];
 
     const newSwiped = [...dejaSwiped, film.id];
     setListes(newListes);
     setDejaSwiped(newSwiped);
     setIndex(i => i + 1);
-    setHistorique(h => [...h, { film, direction }]);
+    setHistorique(h => [...h, { film: filmCompact, direction }]);
     sauvegarderListes(newListes, newSwiped);
 
     // Prompt de création de compte après 10 swipes invité
@@ -392,7 +486,7 @@ function App() {
     const nextIndex = index + 1;
     if (nextIndex >= films.length - 15 && !loadingFilms) {
       // `page` pointe déjà sur la prochaine page non lue : y ajouter 1 en sautait une.
-      chargerFilms(page, newSwiped, [...films], filtres);
+      chargerFilms(page, newSwiped, [...films], filtres, newListes.aVoir);
     }
   }
 
@@ -414,29 +508,30 @@ function App() {
   }
 
   // Déplace un film d'une liste à une autre (depuis "Mes films")
-  async function handleDeplacer(film, de, vers) {
+  function handleDeplacer(film, de, vers) {
     const newListes = {
       ...listes,
       [de]:   listes[de].filter(f => f.id !== film.id),
-      [vers]: [...listes[vers], film],
+      [vers]: [...listes[vers], compacterFilm(film)],
     };
     setListes(newListes);
-    await saveListes(newListes);
+    sauvegarderListes(newListes, dejaSwiped);
   }
 
   // Supprime un film d'une liste (depuis "Mes films")
-  async function handleSupprimer(film, de) {
+  function handleSupprimer(film, de) {
     const newListes = { ...listes, [de]: listes[de].filter(f => f.id !== film.id) };
+    const newSwiped = dejaSwiped.filter(id => id !== film.id);
     setListes(newListes);
-    setDejaSwiped(d => d.filter(id => id !== film.id));
-    await saveListes(newListes);
+    setDejaSwiped(newSwiped);
+    sauvegarderListes(newListes, newSwiped);
   }
 
   // Ajoute un film depuis la recherche (sans swipe)
   function ajouterFilmDansListe(film, liste) {
     if (dejaSwiped.includes(film.id)) return;
     const newSwiped = [...dejaSwiped, film.id];
-    const newListes = { ...listes, [liste]: [...listes[liste], film] };
+    const newListes = { ...listes, [liste]: [...listes[liste], compacterFilm(film)] };
     setListes(newListes);
     setDejaSwiped(newSwiped);
     sauvegarderListes(newListes, newSwiped);
@@ -494,7 +589,7 @@ function App() {
     <div className={`no-select app-shell${onglet === "swipe" ? " app-shell--swipe" : ""}`}>
 
       {/* Fond ambiant : poster du film courant, très flouté */}
-      {filmActuel && (
+      {filmActuel?.poster_path && (
         <div aria-hidden="true" style={{
           position: "fixed", inset: 0, zIndex: 0, pointerEvents: "none",
           backgroundImage: `url(https://image.tmdb.org/t/p/w500${filmActuel.poster_path})`,
@@ -520,6 +615,7 @@ function App() {
           onAVoir={f => ajouterFilmDansListe(f, "aVoir")}
           onPasInteresse={f => ajouterFilmDansListe(f, "pasInteresse")}
           onDejaVu={f => ajouterFilmDansListe(f, "dejavu")}
+          retourEnfantRef={retourEnfantRef}
         />
       )}
       {filtresOuverts && (
@@ -695,7 +791,7 @@ function App() {
               <div className="swipe-center">
                 <div className="card-container" style={{ zIndex: 1 }}>
                   {filmSuivant && <MovieCard key={filmSuivant.id + "-bg"} film={filmSuivant} onSwipe={() => {}} isTop={false} />}
-                  {filmActuel   && <MovieCard key={filmActuel.id} ref={carteRef} film={filmActuel}  onSwipe={handleSwipe}  isTop={true} />}
+                  {filmActuel   && <MovieCard key={filmActuel.id} ref={carteRef} film={filmActuel}  onSwipe={handleSwipe}  isTop={true} retourEnfantRef={retourEnfantRef} />}
                   {!filmActuel && loadingFilms  && <Spinner />}
                   {!filmActuel && !loadingFilms && filmsCherches && (
                     <EcranVide
@@ -747,7 +843,7 @@ function App() {
           {onglet === "match" && (
             <div className="onglet-content">
               <ErrorBoundary>
-                <Match user={user} username={username} listesUser={listes} isGuest={isGuest} onSeConnecter={ouvrirConnexion} />
+                <Match user={user} username={username} listesUser={listes} isGuest={isGuest} onSeConnecter={ouvrirConnexion} retourEnfantRef={retourEnfantRef} />
               </ErrorBoundary>
             </div>
           )}
@@ -755,7 +851,7 @@ function App() {
           {onglet === "mesfilms" && (
             <div className="onglet-content">
               <ErrorBoundary>
-                <MesFilms listes={listes} onDeplacer={handleDeplacer} onSupprimer={handleSupprimer} isGuest={isGuest} />
+                <MesFilms listes={listes} onDeplacer={handleDeplacer} onSupprimer={handleSupprimer} isGuest={isGuest} retourEnfantRef={retourEnfantRef} />
               </ErrorBoundary>
             </div>
           )}
