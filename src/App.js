@@ -109,6 +109,8 @@ function App() {
   const [user, setUser]                   = useState(null);
   const [loading, setLoading]             = useState(true);       // true jusqu'à la 1ère réponse Firebase
   const [loadingUserData, setLoadingUserData] = useState(false);  // true pendant le fetch Firestore
+  const [erreurUserData, setErreurUserData]   = useState(false);  // true si getDoc a échoué (réseau)
+  const [tentativeUser, setTentativeUser]     = useState(0);
   const [isGuest, setIsGuest]             = useState(true);
 
   // Films
@@ -239,10 +241,16 @@ function App() {
   useEffect(() => {
     if (!user) return;
     setIsGuest(false);
+    setErreurUserData(false);
+    setLoadingUserData(true);
     const guestListes = lireStockageJson("swochi_guest_listes", null);
 
     getDoc(doc(db, "users", user.uid))
-      .catch(() => afficherToast("Impossible de charger vos données. Vérifiez votre connexion."))
+      .catch(() => {
+        setErreurUserData(true);
+        afficherToast("Impossible de charger vos données. Vérifiez votre connexion.");
+        return null;
+      })
       .then(async snap => {
         if (!snap) { setLoadingUserData(false); return; }
 
@@ -288,7 +296,7 @@ function App() {
 
         setLoadingUserData(false);
       });
-  }, [user]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [user, tentativeUser]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Mode invité ──────────────────────────────────────────────────────────────
   // Déclenché quand isGuest passe à true ET que Firebase a confirmé qu'il n'y a pas de compte.
@@ -580,8 +588,27 @@ function App() {
   // Splash : auth en cours ou chargement des données utilisateur
   if (loading || loadingUserData) return <SplashScreen />;
 
-  // Choix du pseudo : utilisateur connecté mais sans pseudo encore
-  if (user && (username === "" || username === null)) return (
+  // Erreur réseau au chargement du profil : jamais rediriger vers EcranPseudo
+  // (un compte existant risquerait sinon d'écraser ses données).
+  if (user && erreurUserData && username === null) return (
+    <div style={{ minHeight: "100vh", background: "var(--bg)", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "16px", padding: "24px", textAlign: "center", color: "var(--text)" }}>
+      <Logo hauteur={36} />
+      <p style={{ margin: 0, fontSize: "var(--t-md)", fontWeight: "700" }}>Connexion au compte impossible</p>
+      <p style={{ margin: 0, fontSize: "var(--t-sm)", color: "var(--text-3)", maxWidth: "280px", lineHeight: 1.5 }}>
+        Vérifie ta connexion Internet puis réessaie.
+      </p>
+      <button onClick={() => setTentativeUser(n => n + 1)} style={{
+        background: "var(--accent)", color: "#fff", border: "none",
+        borderRadius: "var(--r-pill)", padding: "13px 28px", minHeight: "var(--touch)",
+        fontSize: "var(--t-md)", fontWeight: "700", cursor: "pointer",
+      }}>
+        Réessayer
+      </button>
+    </div>
+  );
+
+  // Choix du pseudo : uniquement quand Firestore a confirmé l'absence de pseudo
+  if (user && username === "") return (
     <EcranPseudo
       usernameInput={usernameInput}
       setUsernameInput={setUsernameInput}
