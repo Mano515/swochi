@@ -1,8 +1,9 @@
+import { cleMedia, typeDe } from "./filtres";
+
 /* ── Portrait de goûts ────────────────────────────
    Tout se calcule sur les listes déjà en mémoire :
-   aucun appel réseau, et l'écran cesse de s'arrêter
-   à mi-hauteur. On lit les films retenus, pas les
-   films écartés — c'est le goût, pas le rejet.
+   aucun appel réseau. On lit les titres retenus, pas
+   les titres écartés : c'est le goût, pas le rejet.
 ──────────────────────────────────────────────────── */
 function portrait(films, genres) {
   if (!films.length) return null;
@@ -35,9 +36,17 @@ function portrait(films, genres) {
 }
 
 function Profil({ username, user, listes: listesBrut, genres = [], isGuest, onSeConnecter }) {
-  const listes = listesBrut || { aVoir: [], pasInteresse: [], dejavu: [] };
-  const totalSwipes = listes.aVoir.length + listes.pasInteresse.length + listes.dejavu.length;
-  const initiale = username ? username[0].toUpperCase() : "?";
+  const listes = {
+    aVoir:        listesBrut?.aVoir || [],
+    enCours:      listesBrut?.enCours || [],
+    pasInteresse: listesBrut?.pasInteresse || [],
+    dejavu:       listesBrut?.dejavu || [],
+  };
+  const tousLesTitres = [...listes.aVoir, ...listes.enCours, ...listes.pasInteresse, ...listes.dejavu];
+  const totalSwipes   = tousLesTitres.length;
+  const nbSeries      = tousLesTitres.filter(f => typeDe(f) === "tv").length;
+  const nbFilms       = totalSwipes - nbSeries;
+  const initiale      = username ? username[0].toUpperCase() : "?";
 
   /* ── Mode invité ── */
   if (isGuest) {
@@ -57,7 +66,7 @@ function Profil({ username, user, listes: listesBrut, genres = [], isGuest, onSe
           </div>
         </div>
 
-        <StatsCard label="Cette session" totalSwipes={totalSwipes} listes={listes} />
+        <StatsCard label="Cette session" totalSwipes={totalSwipes} nbFilms={nbFilms} nbSeries={nbSeries} listes={listes} />
 
         <div style={{
           background: "var(--accent-doux)", border: "1px solid rgb(var(--accent-rvb) / 0.2)",
@@ -81,9 +90,12 @@ function Profil({ username, user, listes: listesBrut, genres = [], isGuest, onSe
 
   const filmsAimes = [
     ...listes.aVoir,
+    ...listes.enCours,
     ...listes.dejavu.filter(f => f.avis === "adore" || f.avis === "aime"),
   ];
-  const coupsDeCoeur = listes.dejavu.filter(f => f.avis === "adore").reverse();
+  const coupsDeCoeur = [...listes.dejavu, ...listes.enCours]
+    .filter(f => f.avis === "adore")
+    .reverse();
 
   return (
     <div style={{ width: "100%", display: "flex", flexDirection: "column", gap: "16px" }}>
@@ -104,9 +116,9 @@ function Profil({ username, user, listes: listesBrut, genres = [], isGuest, onSe
       </div>
 
       {/* Stats */}
-      <StatsCard label="Mes stats" totalSwipes={totalSwipes} listes={listes} />
+      <StatsCard label="Mes stats" totalSwipes={totalSwipes} nbFilms={nbFilms} nbSeries={nbSeries} listes={listes} />
 
-      {/* Coups de cœur (films déjà vus notés ❤️) */}
+      {/* Coups de cœur (titres notés ❤️) */}
       {coupsDeCoeur.length > 0 && (
         <div style={{
           background: "var(--surface)", borderRadius: "var(--r-lg)", padding: "20px",
@@ -117,7 +129,7 @@ function Profil({ username, user, listes: listesBrut, genres = [], isGuest, onSe
           </p>
           <div style={{ display: "flex", gap: "10px", overflowX: "auto", paddingBottom: "4px" }} className="genres-scroll">
             {coupsDeCoeur.slice(0, 10).map(f => (
-              <div key={f.id} style={{ width: "74px", flexShrink: 0 }}>
+              <div key={cleMedia(f)} style={{ width: "74px", flexShrink: 0 }}>
                 {f.poster_path ? (
                   <img
                     src={`https://image.tmdb.org/t/p/w185${f.poster_path}`}
@@ -125,7 +137,9 @@ function Profil({ username, user, listes: listesBrut, genres = [], isGuest, onSe
                     style={{ width: "74px", height: "111px", objectFit: "cover", borderRadius: "var(--r-xs)", display: "block", boxShadow: "var(--shadow-sm)" }}
                   />
                 ) : (
-                  <div style={{ width: "74px", height: "111px", borderRadius: "var(--r-xs)", background: "var(--surface-3)", display: "flex", alignItems: "center", justifyContent: "center" }}>🎬</div>
+                  <div style={{ width: "74px", height: "111px", borderRadius: "var(--r-xs)", background: "var(--surface-3)", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                    {typeDe(f) === "tv" ? "📺" : "🎬"}
+                  </div>
                 )}
                 <p style={{ margin: "5px 0 0", fontSize: "11px", color: "var(--text-2)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                   {f.title}
@@ -143,18 +157,25 @@ function Profil({ username, user, listes: listesBrut, genres = [], isGuest, onSe
   );
 }
 
-function StatsCard({ label, totalSwipes, listes }) {
+function StatsCard({ label, totalSwipes, nbFilms, nbSeries, listes }) {
   return (
     <div style={{
       background: "var(--surface)", borderRadius: "var(--r-lg)", padding: "22px 20px",
       border: "1px solid var(--border)", boxShadow: "var(--shadow-sm)",
     }}>
-      <p style={{ margin: "0 0 18px", color: "var(--text-3)", fontSize: "var(--t-xs)", fontWeight: "700", letterSpacing: "1.2px", textTransform: "uppercase" }}>
-        {label}
-      </p>
+      <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: "8px", marginBottom: "18px", flexWrap: "wrap" }}>
+        <p style={{ margin: 0, color: "var(--text-3)", fontSize: "var(--t-xs)", fontWeight: "700", letterSpacing: "1.2px", textTransform: "uppercase" }}>
+          {label} · {totalSwipes} swipé{totalSwipes > 1 ? "s" : ""}
+        </p>
+        {nbSeries > 0 && (
+          <p style={{ margin: 0, color: "var(--text-3)", fontSize: "var(--t-xs)" }}>
+            {nbFilms} film{nbFilms > 1 ? "s" : ""} · {nbSeries} série{nbSeries > 1 ? "s" : ""}
+          </p>
+        )}
+      </div>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(4,1fr)", textAlign: "center", gap: "8px" }}>
-        <StatItem valeur={totalSwipes}                label="Swipés" />
         <StatItem valeur={listes.aVoir.length}        label="À voir"   couleur="var(--green-txt)" />
+        <StatItem valeur={listes.enCours.length}      label="En cours" couleur="var(--amber-txt)" />
         <StatItem valeur={listes.dejavu.length}       label="Déjà vu"  couleur="var(--blue-txt)" />
         <StatItem valeur={listes.pasInteresse.length} label="Ignorés"  couleur="var(--red-txt)" />
       </div>
@@ -174,7 +195,7 @@ function PortraitCard({ portrait: p }) {
         Mes goûts
       </p>
       <p style={{ margin: "0 0 18px", color: "var(--text-3)", fontSize: "var(--t-xs)" }}>
-        D'après les {p.total} film{p.total > 1 ? "s" : ""} retenus ou aimés
+        D'après les {p.total} titre{p.total > 1 ? "s" : ""} retenus ou aimés
       </p>
 
       {/* Genres : la barre porte la proportion, le nombre reste lisible seul */}

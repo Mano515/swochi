@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect, forwardRef, useImperativeHandle } from "react";
 import { motion, useMotionValue, useTransform, animate } from "framer-motion";
 import { vibrerSucces } from "./native";
+import { typeDe } from "./filtres";
 import FicheFilm from "./FicheFilm";
 
 /* ── MovieCard ──────────────────────────────────────────── */
@@ -91,7 +92,8 @@ const MovieCard = forwardRef(function MovieCard({ film, onSwipe, isTop, retourEn
     );
   }
 
-  const panneauId = `details-${film.id}`;
+  const estSerie = typeDe(film) === "tv";
+  const panneauId = `details-${typeDe(film)}-${film.id}`;
 
   const tampon = {
     position: "absolute",
@@ -135,7 +137,7 @@ const MovieCard = forwardRef(function MovieCard({ film, onSwipe, isTop, retourEn
     >
       <img
         src={`https://image.tmdb.org/t/p/w780${film.poster_path}`}
-        alt={`Affiche du film : ${film.title}`}
+        alt={estSerie ? `Affiche de la série : ${film.title}` : `Affiche du film : ${film.title}`}
         style={{ width: "100%", height: "100%", display: "block", objectFit: "cover", pointerEvents: "none" }}
       />
 
@@ -193,7 +195,19 @@ const MovieCard = forwardRef(function MovieCard({ film, onSwipe, isTop, retourEn
           }}>
             {film.title}
           </p>
-          <div style={{ display: "flex", alignItems: "center", gap: "10px", marginTop: "7px" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: "10px", marginTop: "7px", flexWrap: "wrap" }}>
+            {estSerie && (
+              <span style={{
+                background: "rgba(255,255,255,0.18)",
+                border: "1px solid rgba(255,255,255,0.34)",
+                backdropFilter: "blur(8px)", WebkitBackdropFilter: "blur(8px)",
+                color: "#fff", fontSize: "11px", fontWeight: "800",
+                letterSpacing: "0.06em", textTransform: "uppercase",
+                borderRadius: "var(--r-pill)", padding: "2px 8px",
+              }}>
+                Série
+              </span>
+            )}
             {film.release_date && (
               <span style={{ color: "rgba(255,255,255,0.95)", fontSize: "var(--t-sm)", fontWeight: "600" }}>
                 {film.release_date.slice(0, 4)}

@@ -4,7 +4,9 @@ import MesFilms from './MesFilms';
 import GenreScroll from './GenreScroll';
 import {
   FILTRES_DEFAUT,
+  cleMedia,
   nbFiltresActifs,
+  normaliserMedia,
   paramsDiscover,
   correspond,
   lireFiltres,
@@ -84,7 +86,93 @@ test('MesFilms ouvre FicheFilm avec icônes SVG, tirage au sort et avis Déjà v
   fireEvent.click(screen.getByRole('tab', { name: /déjà vu/i }));
   fireEvent.click(screen.getByLabelText(/voir les détails de fight club/i));
   fireEvent.click(screen.getByRole('button', { name: /coup de cœur/i }));
-  expect(onNoter).toHaveBeenCalledWith(550, 'adore');
+  expect(onNoter).toHaveBeenCalledWith('movie:550', 'adore');
+});
+
+test('MesFilms gère les séries, l onglet En cours, le filtre Tous/Films/Séries et les collisions d ID TMDB', () => {
+  const film = {
+    id: 1396,
+    title: 'Film homonyme',
+    poster_path: '/f.jpg',
+    release_date: '2005',
+    vote_average: 7.2,
+  };
+  const serie = {
+    id: 1396,
+    mediaType: 'tv',
+    title: 'Breaking Bad',
+    poster_path: '/bb.jpg',
+    release_date: '2008',
+    vote_average: 8.9,
+  };
+  const onNoter = jest.fn();
+
+  render(
+    <MesFilms
+      listes={{ aVoir: [film, serie], enCours: [serie], dejavu: [], pasInteresse: [] }}
+      onDeplacer={() => {}}
+      onSupprimer={() => {}}
+      onNoter={onNoter}
+      isGuest={false}
+    />
+  );
+
+  // Les deux apparaissent dans « Tous » malgré le même ID TMDB
+  expect(screen.getByText('Film homonyme')).toBeInTheDocument();
+  expect(screen.getByText('Breaking Bad')).toBeInTheDocument();
+
+  // Filtrer sur Séries uniquement
+  fireEvent.click(screen.getByRole('button', { name: /^séries$/i }));
+  expect(screen.queryByText('Film homonyme')).not.toBeInTheDocument();
+  expect(screen.getByText('Breaking Bad')).toBeInTheDocument();
+
+  // Basculer sur l'onglet En cours et noter la série
+  fireEvent.click(screen.getByRole('tab', { name: /en cours/i }));
+  fireEvent.click(screen.getByLabelText(/voir les détails de breaking bad/i));
+  fireEvent.click(screen.getByRole('button', { name: /coup de cœur/i }));
+  expect(onNoter).toHaveBeenCalledWith('tv:1396', 'adore');
+});
+
+test('filtres TV : paramsDiscover TV, cleMedia et pastille statutTv dans GenreScroll', () => {
+  const fTv = {
+    ...FILTRES_DEFAUT,
+    statutTv: '3',
+    annees: [2015, 2024],
+    noteMin: 8,
+    duree: [90, 120],
+    prix: ['oscars'],
+  };
+  // Sur TV, duree et prix ne sont pas comptés ni envoyés à TMDB
+  expect(nbFiltresActifs(fTv, 'tv')).toBe(3);
+
+  const params = paramsDiscover(fTv, 1, 'CLE_TEST', 'tv');
+  expect(params.get('with_status')).toBe('3');
+  expect(params.get('first_air_date.gte')).toBe('2015-01-01');
+  expect(params.get('first_air_date.lte')).toBe('2024-12-31');
+  expect(params.get('with_runtime.gte')).toBeNull();
+  expect(params.get('vote_count.gte')).toBe('150');
+
+  const tvItem = normaliserMedia({ id: 1396, name: 'Breaking Bad', first_air_date: '2008-01-20', poster_path: '/bb.jpg' }, 'tv');
+  expect(tvItem.title).toBe('Breaking Bad');
+  expect(cleMedia(tvItem)).toBe('tv:1396');
+  expect(cleMedia({ id: 1396, title: 'Film' })).toBe('movie:1396');
+
+  const onRetirer = jest.fn();
+  render(
+    <GenreScroll
+      genres={[{ id: 18, name: 'Drame' }]}
+      genresChoisis={[]}
+      filtres={fTv}
+      mediaType="tv"
+      onBasculer={() => {}}
+      onRetirerFiltre={onRetirer}
+    />
+  );
+  const chipStatut = screen.getByRole('button', { name: /retirer le filtre terminées/i });
+  expect(chipStatut).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /oscars/i })).not.toBeInTheDocument();
+  fireEvent.click(chipStatut);
+  expect(onRetirer.mock.calls[0][0](fTv).statutTv).toBe('');
 });
 
 test('GenreScroll affiche les pastilles de filtres actifs et les retire en un clic', () => {

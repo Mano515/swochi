@@ -1,18 +1,27 @@
 /* ══════════════════════════════════════════════════
-   FicheFilm : fiche détail unifiée (Swipe, Recherche,
-   Mes films, Amis). Un seul appel TMDB mis en cache
-   (append_to_response=credits,videos,watch/providers)
-   pour afficher durée, plateformes FR, bande-annonce
-   cliquable, synopsis, réalisateur et acteurs.
+   FicheFilm : fiche détail unifiée (Films & Séries,
+   Swipe, Recherche, Mes listes, Amis). Un seul appel
+   TMDB mis en cache (credits, videos, watch/providers)
+   pour afficher durée/saisons, statut, plateformes FR,
+   bande-annonce cliquable, synopsis et casting.
 ══════════════════════════════════════════════════ */
 
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, animate, motion, useMotionValue } from "framer-motion";
 import { IconeCroix } from "./Icones";
+import { cleMedia, typeDe } from "./filtres";
 
 const TMDB_KEY = process.env.REACT_APP_TMDB_KEY;
 const cacheDetails = new Map();
+
+const STATUTS_FR = {
+  "Returning Series": "En cours",
+  "Ended":            "Terminée",
+  "Canceled":         "Annulée",
+  "In Production":    "En production",
+  "Planned":          "Annoncée",
+};
 
 function formatDuree(minutes) {
   if (!minutes) return null;
@@ -23,15 +32,21 @@ function formatDuree(minutes) {
   return `${h}h ${m}min`;
 }
 
-async function chargerDetailsFilm(filmId) {
-  if (cacheDetails.has(filmId)) return cacheDetails.get(filmId);
+async function chargerDetailsMedia(film) {
+  const mediaType = typeDe(film);
+  const cle = cleMedia(film);
+  if (cacheDetails.has(cle)) return cacheDetails.get(cle);
+
   const res = await fetch(
-    `https://api.themoviedb.org/3/movie/${filmId}?api_key=${TMDB_KEY}&language=fr-FR&append_to_response=credits,videos,watch/providers`
+    `https://api.themoviedb.org/3/${mediaType}/${film.id}?api_key=${TMDB_KEY}&language=fr-FR&append_to_response=credits,videos,watch/providers`
   );
   if (!res.ok) throw new Error(`TMDB ${res.status}`);
   const d = await res.json();
 
-  const director = d.credits?.crew?.find(p => p.job === "Director")?.name || null;
+  const estTv = mediaType === "tv";
+  const createurs = estTv
+    ? (d.created_by || []).map(c => c.name).filter(Boolean).join(", ") || null
+    : d.credits?.crew?.find(p => p.job === "Director")?.name || null;
   const actors = d.credits?.cast?.slice(0, 5).map(a => a.name).join(", ") || null;
 
   let trailerKey =
@@ -42,7 +57,7 @@ async function chargerDetailsFilm(filmId) {
   if (!trailerKey) {
     try {
       const enRes = await fetch(
-        `https://api.themoviedb.org/3/movie/${filmId}/videos?api_key=${TMDB_KEY}&language=en-US`
+        `https://api.themoviedb.org/3/${mediaType}/${film.id}/videos?api_key=${TMDB_KEY}&language=en-US`
       );
       if (enRes.ok) {
         const enData = await enRes.json();
@@ -72,19 +87,35 @@ async function chargerDetailsFilm(filmId) {
 
   const aLocationOuAchat = Boolean((fr.rent && fr.rent.length) || (fr.buy && fr.buy.length));
 
+  const debutAnnee = (estTv ? d.first_air_date : d.release_date)?.slice(0, 4) || null;
+  const finAnnee = estTv && d.status === "Ended" ? d.last_air_date?.slice(0, 4) : null;
+  const anneeLabel = debutAnnee && finAnnee && finAnnee !== debutAnnee
+    ? `${debutAnnee}-${finAnnee}`
+    : debutAnnee;
+
+  const epDuree = estTv && Array.isArray(d.episode_run_time) && d.episode_run_time[0]
+    ? `~${d.episode_run_time[0]}min/ép.`
+    : null;
+  const saisonsLabel = estTv && d.number_of_seasons
+    ? `${d.number_of_seasons} saison${d.number_of_seasons > 1 ? "s" : ""}${d.number_of_episodes ? ` · ${d.number_of_episodes} ép.` : ""}`
+    : null;
+
   const details = {
+    estTv,
     synopsis: d.overview || "Aucun synopsis disponible.",
     genres: d.genres?.map(g => g.name).join(", ") || null,
-    duree: formatDuree(d.runtime),
+    duree: estTv ? epDuree : formatDuree(d.runtime),
+    saisons: saisonsLabel,
+    statut: estTv ? (STATUTS_FR[d.status] || null) : null,
     note: d.vote_average > 0 ? d.vote_average.toFixed(1) : null,
-    annee: d.release_date?.slice(0, 4) || null,
-    realisateur: director,
+    annee: anneeLabel,
+    realisateur: createurs,
     acteurs: actors,
     trailerKey,
     plateformes,
     aLocationOuAchat,
   };
-  cacheDetails.set(filmId, details);
+  cacheDetails.set(cle, details);
   return details;
 }
 
@@ -111,7 +142,9 @@ function Section({ label, value }) {
 }
 
 function FicheFilm({ film, onClose, retourEnfantRef, pied = null, zIndex = 1200 }) {
-  const [details, setDetails] = useState(() => (film ? cacheDetails.get(film.id) || null : null));
+  const estTv = typeDe(film) === "tv";
+  const cle = film ? cleMedia(film) : null;
+  const [details, setDetails] = useState(() => (cle ? cacheDetails.get(cle) || null : null));
   const [loading, setLoading] = useState(false);
   const closeRef = useRef(null);
   const sheetY = useMotionValue(0);
@@ -142,16 +175,20 @@ function FicheFilm({ film, onClose, retourEnfantRef, pied = null, zIndex = 1200 
   // Chargement des détails (1 seul appel TMDB mis en cache)
   useEffect(() => {
     if (!film) return undefined;
-    if (cacheDetails.has(film.id)) {
-      setDetails(cacheDetails.get(film.id));
+    const k = cleMedia(film);
+    if (cacheDetails.has(k)) {
+      setDetails(cacheDetails.get(k));
       setLoading(false);
       return undefined;
     }
     if (!TMDB_KEY) {
       setDetails({
+        estTv: typeDe(film) === "tv",
         synopsis: film.overview || "Aucun synopsis disponible.",
         genres: null,
         duree: null,
+        saisons: null,
+        statut: null,
         note: film.vote_average > 0 ? film.vote_average.toFixed(1) : null,
         annee: film.release_date?.slice(0, 4) || null,
         realisateur: null,
@@ -166,14 +203,17 @@ function FicheFilm({ film, onClose, retourEnfantRef, pied = null, zIndex = 1200 
     let annule = false;
     setDetails(null);
     setLoading(true);
-    chargerDetailsFilm(film.id)
+    chargerDetailsMedia(film)
       .then(d => { if (!annule) { setDetails(d); setLoading(false); } })
       .catch(() => {
         if (!annule) {
           setDetails({
+            estTv: typeDe(film) === "tv",
             synopsis: film.overview || "Impossible de charger les informations.",
             genres: null,
             duree: null,
+            saisons: null,
+            statut: null,
             note: film.vote_average > 0 ? film.vote_average.toFixed(1) : null,
             annee: film.release_date?.slice(0, 4) || null,
             realisateur: null,
@@ -219,7 +259,7 @@ function FicheFilm({ film, onClose, retourEnfantRef, pied = null, zIndex = 1200 
 
           <motion.div
             key="fiche-sheet"
-            id={`details-${film.id}`}
+            id={`details-${cle}`}
             role="dialog"
             aria-modal="true"
             aria-label={`Détails de ${film.title}`}
@@ -256,10 +296,19 @@ function FicheFilm({ film, onClose, retourEnfantRef, pied = null, zIndex = 1200 
               padding: "0 20px 16px", flexShrink: 0, borderBottom: "1px solid var(--divider)",
             }}>
               <div style={{ minWidth: 0 }}>
-                <p style={{
-                  margin: 0, fontSize: "var(--t-lg)", fontWeight: "700", color: "var(--text)",
-                  lineHeight: 1.25,
-                }}>{film.title}</p>
+                <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                  <p style={{
+                    margin: 0, fontSize: "var(--t-lg)", fontWeight: "700", color: "var(--text)",
+                    lineHeight: 1.25,
+                  }}>{film.title}</p>
+                  {estTv && (
+                    <span style={{
+                      background: "var(--accent-doux)", color: "var(--accent-txt)",
+                      borderRadius: "var(--r-pill)", padding: "2px 9px",
+                      fontSize: "11px", fontWeight: "800", letterSpacing: "0.04em",
+                    }}>SÉRIE</span>
+                  )}
+                </div>
                 {(details?.annee || film.release_date) && (
                   <p style={{ margin: "2px 0 0", fontSize: "var(--t-sm)", color: "var(--text-3)" }}>
                     {details?.annee || film.release_date.slice(0, 4)}
@@ -297,7 +346,13 @@ function FicheFilm({ film, onClose, retourEnfantRef, pied = null, zIndex = 1200 
                 <>
                   {/* Pastilles méta */}
                   <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", marginBottom: "20px" }}>
-                    {[details.annee, details.duree, details.note && `★ ${details.note}`].filter(Boolean).map(tag => (
+                    {[
+                      details.annee,
+                      details.saisons,
+                      details.statut,
+                      details.duree,
+                      details.note && `★ ${details.note}`,
+                    ].filter(Boolean).map(tag => (
                       <span key={tag} style={{
                         background: "var(--surface-3)", border: "1px solid var(--border)",
                         borderRadius: "var(--r-lg)", padding: "5px 12px",
@@ -397,7 +452,7 @@ function FicheFilm({ film, onClose, retourEnfantRef, pied = null, zIndex = 1200 
                     </p>
                   </div>
 
-                  <Section label="RÉALISATEUR" value={details.realisateur} />
+                  <Section label={estTv ? "CRÉATION" : "RÉALISATEUR"} value={details.realisateur} />
                   <Section label="ACTEURS" value={details.acteurs} />
                 </>
               )}

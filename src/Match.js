@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
 import { IconeAmis, IconeBoite, IconeCadenas, IconeCoche, IconeCopier, IconeCroix, IconeDe, IconeFleche, IconePartage } from "./Icones";
+import { cleMedia, typeDe } from "./filtres";
 import FicheFilm from "./FicheFilm";
 import { db } from "./firebase";
 import {
@@ -400,10 +401,11 @@ function VueAjouter({ myUid, myUsername, onRetour }) {
 // ─── Vue : comparaison de listes ──────────────────────────────────────────────
 
 function VueComparer({ ami, listesUser, onRetour, retourEnfantRef }) {
-  const [matches, setMatches]       = useState(null);
-  const [filmTire, setFilmTire]     = useState(null);
-  const [filmDetail, setFilmDetail] = useState(null);
-  const [loading, setLoading]       = useState(true);
+  const [matches, setMatches]         = useState(null);
+  const [filtreMedia, setFiltreMedia] = useState("all");
+  const [filmTire, setFilmTire]       = useState(null);
+  const [filmDetail, setFilmDetail]   = useState(null);
+  const [loading, setLoading]         = useState(true);
   const confettis = useConfettis(matches !== null && matches.length > 0 && !loading);
 
   useEffect(() => {
@@ -411,9 +413,9 @@ function VueComparer({ ami, listesUser, onRetour, retourEnfantRef }) {
       try {
         const snap = await getDoc(doc(db, "users", ami.uid));
         if (!snap.exists()) { setMatches([]); setLoading(false); return; }
-        const idsUser     = listesUser.aVoir.map(f => f.id);
-        const aVoirAmi    = snap.data().listes?.aVoir || [];
-        const filmsCommuns = aVoirAmi.filter(f => idsUser.includes(f.id));
+        const clesUser     = new Set((listesUser.aVoir || []).map(cleMedia));
+        const aVoirAmi     = snap.data().listes?.aVoir || [];
+        const filmsCommuns = aVoirAmi.filter(f => clesUser.has(cleMedia(f)));
         setMatches(filmsCommuns);
       } catch {
         setMatches([]);
@@ -423,10 +425,18 @@ function VueComparer({ ami, listesUser, onRetour, retourEnfantRef }) {
     charger();
   }, [ami, listesUser]);
 
+  const matchesFiltres = !matches ? []
+    : filtreMedia === "all" ? matches
+    : matches.filter(f => typeDe(f) === filtreMedia);
+
+  const aFilmsEtSeries = Boolean(
+    matches?.some(f => typeDe(f) === "movie") && matches?.some(f => typeDe(f) === "tv")
+  );
+
   function tirerAuSort() {
-    if (!matches || matches.length === 0) return;
-    const pool   = filmTire ? matches.filter(f => f.id !== filmTire.id) : matches;
-    const source = pool.length > 0 ? pool : matches;
+    if (matchesFiltres.length === 0) return;
+    const pool   = filmTire ? matchesFiltres.filter(f => cleMedia(f) !== cleMedia(filmTire)) : matchesFiltres;
+    const source = pool.length > 0 ? pool : matchesFiltres;
     setFilmTire(source[Math.floor(Math.random() * source.length)]);
   }
 
@@ -454,7 +464,7 @@ function VueComparer({ ami, listesUser, onRetour, retourEnfantRef }) {
         <Avatar username={ami.username} size={42} />
         <div>
           <p style={{ margin: 0, fontSize: "var(--t-lg)", fontWeight: "bold" }}>@{ami.username}</p>
-          <p style={{ margin: 0, color: "var(--text-3)", fontSize: "var(--t-sm)" }}>Films à voir en commun</p>
+          <p style={{ margin: 0, color: "var(--text-3)", fontSize: "var(--t-sm)" }}>Films & séries à voir en commun</p>
         </div>
       </div>
 
@@ -470,7 +480,7 @@ function VueComparer({ ami, listesUser, onRetour, retourEnfantRef }) {
             }}>
               <p style={{ fontSize: "var(--t-2xl)", margin: "0 0 12px" }}>🤷</p>
               <p style={{ color: "var(--text-3)", margin: 0, fontSize: "var(--t-sm)", lineHeight: "1.6" }}>
-                Aucun film en commun pour l'instant.<br />Swipez plus tous les deux !
+                Aucun titre en commun pour l'instant.<br />Swipez plus tous les deux !
               </p>
             </div>
           ) : (
@@ -482,9 +492,41 @@ function VueComparer({ ami, listesUser, onRetour, retourEnfantRef }) {
               }}>
                 <p style={{ fontSize: "var(--t-2xl)", margin: "0 0 4px" }}>🎉</p>
                 <p style={{ color: "var(--green-txt)", fontSize: "var(--t-md)", fontWeight: "700", margin: 0 }}>
-                  {matches.length} film{matches.length > 1 ? "s" : ""} en commun !
+                  {matches.length} titre{matches.length > 1 ? "s" : ""} en commun !
                 </p>
               </div>
+
+              {aFilmsEtSeries && (
+                <div role="group" aria-label="Filtrer par type" style={{ display: "flex", gap: "6px", marginBottom: "12px" }}>
+                  {[
+                    { key: "all",   label: "Tous"   },
+                    { key: "movie", label: "Films"  },
+                    { key: "tv",    label: "Séries" },
+                  ].map(opt => {
+                    const actif = filtreMedia === opt.key;
+                    return (
+                      <button
+                        key={opt.key}
+                        type="button"
+                        aria-pressed={actif}
+                        onClick={() => { setFiltreMedia(opt.key); setFilmTire(null); }}
+                        style={{
+                          background: actif ? "var(--accent)" : "var(--surface-2)",
+                          color: actif ? "#fff" : "var(--text-2)",
+                          border: `1px solid ${actif ? "var(--accent)" : "var(--border)"}`,
+                          borderRadius: "var(--r-pill)",
+                          padding: "6px 14px",
+                          fontSize: "var(--t-xs)",
+                          fontWeight: actif ? "700" : "600",
+                          cursor: "pointer",
+                        }}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
 
               <button onClick={tirerAuSort} style={{
                 background: "var(--amber)", color: "var(--bg)",
@@ -516,11 +558,13 @@ function VueComparer({ ami, listesUser, onRetour, retourEnfantRef }) {
                       style={{ borderRadius: "var(--r-xs)", width: "54px", flexShrink: 0 }}
                     />
                   ) : (
-                    <div style={{ width: "54px", height: "81px", borderRadius: "var(--r-xs)", background: "var(--surface-3)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>🎬</div>
+                    <div style={{ width: "54px", height: "81px", borderRadius: "var(--r-xs)", background: "var(--surface-3)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+                      {typeDe(filmTire) === "tv" ? "📺" : "🎬"}
+                    </div>
                   )}
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <p style={{ margin: "0 0 4px", fontSize: "var(--t-xs)", color: "var(--amber-txt)", fontWeight: "700", letterSpacing: "0.8px", textTransform: "uppercase" }}>
-                      Ce soir on regarde
+                      Ce soir on regarde {typeDe(filmTire) === "tv" ? "· Série" : ""}
                     </p>
                     <p style={{ margin: 0, fontSize: "var(--t-md)", fontWeight: "700", color: "var(--text)" }}>{filmTire.title}</p>
                     <p style={{ margin: "4px 0 0", fontSize: "var(--t-xs)", color: "var(--text-3)" }}>Voir où regarder et la bande-annonce ›</p>
@@ -529,33 +573,51 @@ function VueComparer({ ami, listesUser, onRetour, retourEnfantRef }) {
               )}
 
               <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
-                {matches.map(film => (
-                  <button
-                    key={film.id}
-                    type="button"
-                    onClick={() => setFilmDetail(film)}
-                    style={{
-                      width: "100%", textAlign: "left", cursor: "pointer",
-                      display: "flex", gap: "12px", alignItems: "center",
-                      background: filmTire?.id === film.id ? "rgba(245,158,11,0.08)" : "var(--surface)",
-                      border: `1px solid ${filmTire?.id === film.id ? "rgba(245,158,11,0.25)" : "var(--border)"}`,
-                      borderRadius: "var(--r-sm)", padding: "10px",
-                      transition: "all 0.2s",
-                    }}
-                  >
-                    {film.poster_path ? (
-                      <img
-                        src={`https://image.tmdb.org/t/p/w92${film.poster_path}`}
-                        alt={`Affiche de ${film.title}`}
-                        style={{ borderRadius: "var(--r-xs)", width: "44px", flexShrink: 0 }}
-                      />
-                    ) : (
-                      <div style={{ width: "44px", height: "66px", borderRadius: "var(--r-xs)", background: "var(--surface-3)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>🎬</div>
-                    )}
-                    <span style={{ flex: 1, fontSize: "var(--t-sm)", color: "var(--text)", fontWeight: "500" }}>{film.title}</span>
-                    <span style={{ color: "var(--text-4)", fontSize: "var(--t-md)", flexShrink: 0 }}>›</span>
-                  </button>
-                ))}
+                {matchesFiltres.map(film => {
+                  const estTire = filmTire && cleMedia(filmTire) === cleMedia(film);
+                  const estSerie = typeDe(film) === "tv";
+                  return (
+                    <button
+                      key={cleMedia(film)}
+                      type="button"
+                      onClick={() => setFilmDetail(film)}
+                      style={{
+                        width: "100%", textAlign: "left", cursor: "pointer",
+                        display: "flex", gap: "12px", alignItems: "center",
+                        background: estTire ? "rgba(245,158,11,0.08)" : "var(--surface)",
+                        border: `1px solid ${estTire ? "rgba(245,158,11,0.25)" : "var(--border)"}`,
+                        borderRadius: "var(--r-sm)", padding: "10px",
+                        transition: "all 0.2s",
+                      }}
+                    >
+                      {film.poster_path ? (
+                        <img
+                          src={`https://image.tmdb.org/t/p/w92${film.poster_path}`}
+                          alt={`Affiche de ${film.title}`}
+                          style={{ borderRadius: "var(--r-xs)", width: "44px", flexShrink: 0 }}
+                        />
+                      ) : (
+                        <div style={{ width: "44px", height: "66px", borderRadius: "var(--r-xs)", background: "var(--surface-3)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+                          {estSerie ? "📺" : "🎬"}
+                        </div>
+                      )}
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <span style={{ display: "block", fontSize: "var(--t-sm)", color: "var(--text)", fontWeight: "500" }}>{film.title}</span>
+                        {estSerie && (
+                          <span style={{
+                            display: "inline-block", marginTop: "3px",
+                            background: "var(--accent-doux)", color: "var(--accent-txt)",
+                            borderRadius: "var(--r-pill)", padding: "1px 7px",
+                            fontSize: "11px", fontWeight: "700",
+                          }}>
+                            Série
+                          </span>
+                        )}
+                      </div>
+                      <span style={{ color: "var(--text-4)", fontSize: "var(--t-md)", flexShrink: 0 }}>›</span>
+                    </button>
+                  );
+                })}
               </div>
               <FicheFilm
                 film={filmDetail}

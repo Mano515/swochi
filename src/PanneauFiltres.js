@@ -12,23 +12,25 @@ import { IconeCroix } from "./Icones";
 import { vibrer } from "./native";
 import {
   ANNEE_MIN, ANNEE_MAX, DUREE_MAX, NOTE_MAX,
-  FILTRES_DEFAUT, PAYS, PLATEFORMES, PRIX, TRIS,
-  aDesPrix, compterResultats, memesFiltres, nbFiltresActifs,
+  FILTRES_DEFAUT, PAYS, PLATEFORMES, PRIX, STATUTS_TV,
+  aDesPrix, compterResultats, memesFiltres, nbFiltresActifs, trisPour,
 } from "./filtres";
 
 const TMDB_KEY = process.env.REACT_APP_TMDB_KEY;
 
 // ─── Panneau ──────────────────────────────────────────────────────────────────
 
-function PanneauFiltres({ filtres, genres, onAppliquer, onFermer }) {
-  /* Brouillon local : on ne relance pas un chargement de films à chaque
+function PanneauFiltres({ filtres, genres, mediaType = "movie", onAppliquer, onFermer }) {
+  /* Brouillon local : on ne relance pas un chargement à chaque
      déplacement de curseur. Rien n'est appliqué avant la validation. */
   const [brouillon, setBrouillon] = useState(filtres);
   const [total, setTotal]         = useState(null);
   const [compte, setCompte]       = useState(false);
 
-  const modifie = !memesFiltres(brouillon, filtres);
-  const nbActifs = nbFiltresActifs(brouillon);
+  const estSerie = mediaType === "tv";
+  const tris     = trisPour(mediaType);
+  const modifie  = !memesFiltres(brouillon, filtres);
+  const nbActifs = nbFiltresActifs(brouillon, mediaType);
 
   function poser(champ, valeur) {
     setBrouillon(b => ({ ...b, [champ]: valeur }));
@@ -48,16 +50,16 @@ function PanneauFiltres({ filtres, genres, onAppliquer, onFermer }) {
   // ── Compteur en direct ──────────────────────────────────────────────────────
   // Débouncé : un curseur qu'on fait glisser émettrait sinon trente requêtes.
   useEffect(() => {
-    if (aDesPrix(brouillon)) { setTotal(null); setCompte(false); return; }
+    if (aDesPrix(brouillon, mediaType)) { setTotal(null); setCompte(false); return; }
     const ctrl = new AbortController();
     setCompte(true);
     const t = setTimeout(() => {
-      compterResultats(brouillon, TMDB_KEY, ctrl.signal)
+      compterResultats(brouillon, TMDB_KEY, ctrl.signal, mediaType)
         .then(n => { setTotal(n); setCompte(false); })
         .catch(() => setCompte(false));
     }, 350);
     return () => { clearTimeout(t); ctrl.abort(); };
-  }, [brouillon]);
+  }, [brouillon, mediaType]);
 
   // Échap ferme la feuille (desktop).
   useEffect(() => {
@@ -69,12 +71,13 @@ function PanneauFiltres({ filtres, genres, onAppliquer, onFermer }) {
   /* En mode palmarès on n'annonce pas de nombre : les autres critères sont
      appliqués fiche par fiche, on ne saurait pas combien de titres passent
      sans les télécharger tous. La taille du vivier est déjà sur la pastille. */
-  const resume = aDesPrix(brouillon)
+  const mot = estSerie ? "série" : "film";
+  const resume = aDesPrix(brouillon, mediaType)
     ? "Voir les primés"
     : compte  ? "Recherche…"
     : total === null ? "Appliquer"
-    : total === 0 ? "Aucun film"
-    : `Voir ${formaterNombre(total)} film${total > 1 ? "s" : ""}`;
+    : total === 0 ? (estSerie ? "Aucune série" : "Aucun film")
+    : `Voir ${formaterNombre(total)} ${mot}${total > 1 ? "s" : ""}`;
 
   return (
     <div className="feuille-fond" onClick={onFermer} role="presentation">
@@ -104,7 +107,7 @@ function PanneauFiltres({ filtres, genres, onAppliquer, onFermer }) {
 
           <Section titre="Trier par">
             <div className="pastilles">
-              {TRIS.map(t => (
+              {tris.map(t => (
                 <Pastille
                   key={t.valeur}
                   actif={brouillon.tri === t.valeur}
@@ -114,29 +117,43 @@ function PanneauFiltres({ filtres, genres, onAppliquer, onFermer }) {
             </div>
           </Section>
 
-          <Section
-            titre="Récompenses"
-            aide="Palmarès officiels. TMDB n'expose pas les prix : la liste est tenue dans l'app."
-            compte={brouillon.prix.length}
-          >
-            <div className="pastilles">
-              {PRIX.map(p => (
-                <Pastille
-                  key={p.valeur}
-                  actif={brouillon.prix.includes(p.valeur)}
-                  onClick={() => basculer("prix", p.valeur)}
-                >
-                  {p.label} <span className="pastille-nb">{p.nb}</span>
-                </Pastille>
-              ))}
-            </div>
-            {aDesPrix(brouillon) && (
-              <p className="feuille-note">
-                Vivier restreint&nbsp;: le tri et le nombre de résultats ne s'appliquent pas,
-                les autres filtres si.
-              </p>
-            )}
-          </Section>
+          {!estSerie ? (
+            <Section
+              titre="Récompenses"
+              aide="Palmarès officiels. TMDB n'expose pas les prix : la liste est tenue dans l'app."
+              compte={brouillon.prix.length}
+            >
+              <div className="pastilles">
+                {PRIX.map(p => (
+                  <Pastille
+                    key={p.valeur}
+                    actif={brouillon.prix.includes(p.valeur)}
+                    onClick={() => basculer("prix", p.valeur)}
+                  >
+                    {p.label} <span className="pastille-nb">{p.nb}</span>
+                  </Pastille>
+                ))}
+              </div>
+              {aDesPrix(brouillon, mediaType) && (
+                <p className="feuille-note">
+                  Vivier restreint&nbsp;: le tri et le nombre de résultats ne s'appliquent pas,
+                  les autres filtres si.
+                </p>
+              )}
+            </Section>
+          ) : (
+            <Section titre="Statut de la série">
+              <div className="pastilles">
+                {STATUTS_TV.map(s => (
+                  <Pastille
+                    key={s.valeur || "toutes"}
+                    actif={(brouillon.statutTv || "") === s.valeur}
+                    onClick={() => { vibrer("leger"); poser("statutTv", s.valeur); }}
+                  >{s.label}</Pastille>
+                ))}
+              </div>
+            </Section>
+          )}
 
           <Section titre="Genres" compte={brouillon.genres.length}>
             <div className="pastilles">
@@ -151,16 +168,16 @@ function PanneauFiltres({ filtres, genres, onAppliquer, onFermer }) {
           </Section>
 
           <Section
-            titre="Année de sortie"
+            titre={estSerie ? "Première diffusion" : "Année de sortie"}
             valeur={brouillon.annees[0] === ANNEE_MIN && brouillon.annees[1] === ANNEE_MAX
               ? "Toutes"
-              : `${brouillon.annees[0]} – ${brouillon.annees[1]}`}
+              : `${brouillon.annees[0]} - ${brouillon.annees[1]}`}
           >
             <CurseurDouble
               min={ANNEE_MIN} max={ANNEE_MAX} pas={1}
               valeurs={brouillon.annees}
               onChange={v => poser("annees", v)}
-              libelle="Année de sortie"
+              libelle={estSerie ? "Première diffusion" : "Année de sortie"}
               format={a => String(a)}
             />
             <div className="pastilles" style={{ marginTop: "var(--s-3)" }}>
@@ -190,24 +207,28 @@ function PanneauFiltres({ filtres, genres, onAppliquer, onFermer }) {
             </div>
           </Section>
 
-          <Section
-            titre="Durée"
-            valeur={brouillon.duree[0] === 0 && brouillon.duree[1] === DUREE_MAX
-              ? "Toutes"
-              : `${formaterDuree(brouillon.duree[0])} – ${formaterDuree(brouillon.duree[1])}`}
-          >
-            <CurseurDouble
-              min={0} max={DUREE_MAX} pas={10}
-              valeurs={brouillon.duree}
-              onChange={v => poser("duree", v)}
-              libelle="Durée"
-              format={formaterDuree}
-            />
-          </Section>
+          {!estSerie && (
+            <Section
+              titre="Durée"
+              valeur={brouillon.duree[0] === 0 && brouillon.duree[1] === DUREE_MAX
+                ? "Toutes"
+                : `${formaterDuree(brouillon.duree[0])} - ${formaterDuree(brouillon.duree[1])}`}
+            >
+              <CurseurDouble
+                min={0} max={DUREE_MAX} pas={10}
+                valeurs={brouillon.duree}
+                onChange={v => poser("duree", v)}
+                libelle="Durée"
+                format={formaterDuree}
+              />
+            </Section>
+          )}
 
           <Section
             titre="Plateformes"
-            aide="Uniquement les films inclus dans l'abonnement, pas la location ni l'achat à l'acte."
+            aide={estSerie
+              ? "Uniquement les séries incluses dans l'abonnement, pas la location ni l'achat à l'acte."
+              : "Uniquement les films inclus dans l'abonnement, pas la location ni l'achat à l'acte."}
             compte={brouillon.plateformes.length}
           >
             <div className="pastilles">
@@ -261,7 +282,7 @@ function PanneauFiltres({ filtres, genres, onAppliquer, onFermer }) {
           <button
             className="feuille-valider"
             onClick={() => onAppliquer(brouillon)}
-            disabled={total === 0 && !aDesPrix(brouillon)}
+            disabled={total === 0 && !aDesPrix(brouillon, mediaType)}
           >
             {resume}
             {modifie && <span className="feuille-point" aria-hidden="true" />}

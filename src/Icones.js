@@ -187,6 +187,13 @@ export const IconePartage = (p) => (
   </Svg>
 );
 
+// Lecture : en cours (séries et films commencés)
+export const IconePlay = (p) => (
+  <Svg {...p} remplir>
+    <path d="M7.5 5.2v13.6L19 12 7.5 5.2z" strokeWidth="1.2" />
+  </Svg>
+);
+
 // Plus — ajouter
 export const IconePlus = (p) => (
   <Svg {...p}>

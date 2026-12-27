@@ -1,5 +1,5 @@
 /* ══════════════════════════════════════════════════
-   Modèle des filtres de découverte
+   Modèle des filtres de découverte (Films & Séries)
    État, persistance, construction des requêtes TMDB.
    L'interface vit dans PanneauFiltres.js.
 ══════════════════════════════════════════════════ */
@@ -11,23 +11,61 @@ const TMDB = "https://api.themoviedb.org/3";
 export const ANNEE_MIN = 1920;
 export const ANNEE_MAX = new Date().getFullYear();
 
-/* Sentinelle haute de la durée : au-delà, on ne borne plus.
-   Un film de 3h30 ne doit pas disparaître parce que le curseur
-   est resté au maximum. */
+/* Sentinelle haute de la durée (films) : au-delà, on ne borne plus. */
 export const DUREE_MAX = 240;
 
 export const NOTE_MAX = 9;
 
-/* ── Tris ─────────────────────────────────────────
-   Le tri par note exige un plancher de votes élevé :
-   sans lui TMDB remonte des fiches à 10/10 avec trois
-   votes, et le classement ne veut plus rien dire.
-──────────────────────────────────────────────────── */
+export function typeDe(item) {
+  return item?.mediaType === "tv" ? "tv" : "movie";
+}
+
+export function cleMedia(item) {
+  return `${typeDe(item)}:${item?.id}`;
+}
+
+/** Normalise un résultat TMDB (/discover/movie, /discover/tv, /search/multi...)
+    vers un format unique { id, mediaType, title, poster_path, release_date, ... }. */
+export function normaliserMedia(raw, mediaTypeParDefaut = "movie") {
+  if (!raw) return null;
+  const mediaType = raw.media_type === "tv" || raw.mediaType === "tv" || mediaTypeParDefaut === "tv"
+    ? "tv"
+    : "movie";
+  return {
+    ...raw,
+    id: raw.id,
+    mediaType,
+    title: raw.title || raw.name || "",
+    poster_path: raw.poster_path || null,
+    release_date: raw.release_date || raw.first_air_date || "",
+    vote_average: raw.vote_average || 0,
+    genre_ids: Array.isArray(raw.genre_ids) ? raw.genre_ids : (raw.genres || []).map(g => g.id),
+  };
+}
+
+/* ── Tris ───────────────────────────────────────── */
 export const TRIS = [
-  { valeur: "popularity.desc",           label: "Populaires" },
+  { valeur: "popularity.desc",           label: "Populaires"  },
   { valeur: "vote_average.desc",         label: "Mieux notés" },
-  { valeur: "primary_release_date.desc", label: "Récents" },
+  { valeur: "primary_release_date.desc", label: "Récents"     },
   { valeur: "revenue.desc",              label: "Gros succès" },
+];
+
+export const TRIS_TV = [
+  { valeur: "popularity.desc",     label: "Populaires"    },
+  { valeur: "vote_average.desc",   label: "Mieux notées"  },
+  { valeur: "first_air_date.desc", label: "Récentes"      },
+];
+
+export function trisPour(mediaType) {
+  return mediaType === "tv" ? TRIS_TV : TRIS;
+}
+
+/* ── Statuts des séries (codes TMDB with_status) ── */
+export const STATUTS_TV = [
+  { valeur: "",  label: "Toutes"    },
+  { valeur: "3", label: "Terminées" },
+  { valeur: "0", label: "En cours"  },
 ];
 
 export const PRIX = [
@@ -35,37 +73,20 @@ export const PRIX = [
   { valeur: "cannes", label: "Palme d'or",             court: "Palme d'or", nb: palmares.cannes.length },
 ];
 
-/* ── Plateformes de streaming ───────────────────────
-   TMDB recense 96 prestataires pour la France, l'immense
-   majorité inconnus (chaînes documentaires, revendeurs
-   régionaux). Sélection des services d'abonnement grand
-   public réellement identifiables par leur logo — vérifiés
-   un par un pour donner un catalogue non vide en France :
-   Netflix 6918, Prime Video 6570, Disney+ 2498, Canal+ 823,
-   HBO Max 898, Paramount+ 698, Apple TV+ 103, Crunchyroll 85.
-   Les identifiants sont ceux de TMDB, stables dans le temps.
-──────────────────────────────────────────────────── */
+/* ── Plateformes de streaming (France, abonnement uniquement) ── */
 export const PLATEFORMES = [
-  { id: 8,   nom: "Netflix",             logo: "/rK1KljqmbvO9HQa1PBFLILWah72.png" },
-  { id: 119, nom: "Prime Video",         logo: "/gMZdpavHmxFNnLpMHwVxfqeux2g.png" },
-  { id: 337, nom: "Disney+",             logo: "/5eZ872CghnHFLB1j8grszbrx0dx.png" },
-  { id: 381, nom: "Canal+",              logo: "/gliWKhLJVdm7QwL1braBCRko5dx.png" },
-  { id: 1899, nom: "HBO Max",            logo: "/skypuy7SXuugIQeYg0IglmzoKaS.png" },
-  { id: 531, nom: "Paramount+",          logo: "/pkx3klJlwW5JdtaulvDx6hDNtch.png" },
-  { id: 350, nom: "Apple TV+",           logo: "/9icYBfYFcwgCbky5VdGUIKJ4C5i.png" },
-  { id: 283, nom: "Crunchyroll",         logo: "/uFL3c4Cq8M6WoLymlC5Y8bmGytV.png" },
+  { id: 8,    nom: "Netflix",     logo: "/rK1KljqmbvO9HQa1PBFLILWah72.png" },
+  { id: 119,  nom: "Prime Video", logo: "/gMZdpavHmxFNnLpMHwVxfqeux2g.png" },
+  { id: 337,  nom: "Disney+",     logo: "/5eZ872CghnHFLB1j8grszbrx0dx.png" },
+  { id: 381,  nom: "Canal+",      logo: "/gliWKhLJVdm7QwL1braBCRko5dx.png" },
+  { id: 1899, nom: "HBO Max",     logo: "/skypuy7SXuugIQeYg0IglmzoKaS.png" },
+  { id: 531,  nom: "Paramount+",  logo: "/pkx3klJlwW5JdtaulvDx6hDNtch.png" },
+  { id: 350,  nom: "Apple TV+",   logo: "/9icYBfYFcwgCbky5VdGUIKJ4C5i.png" },
+  { id: 283,  nom: "Crunchyroll", logo: "/uFL3c4Cq8M6WoLymlC5Y8bmGytV.png" },
 ];
 
-/* Région de visionnage : l'app est francophone, le catalogue
-   affiché doit refléter ce qui est disponible en France plutôt
-   que la région par défaut de TMDB (États-Unis). */
 const REGION_VISIONNAGE = "FR";
 
-/* ── Pays ─────────────────────────────────────────
-   Sélection de pays réellement représentés dans le
-   catalogue. La liste complète de TMDB (250 entrées)
-   serait illisible au pouce.
-──────────────────────────────────────────────────── */
 export const PAYS = [
   { code: "FR", nom: "France",           drapeau: "🇫🇷" },
   { code: "US", nom: "États-Unis",       drapeau: "🇺🇸" },
@@ -120,131 +141,136 @@ export const PAYS = [
 ];
 
 export const FILTRES_DEFAUT = {
-  genres:      [],                   // identifiants TMDB, en chaîne
-  prix:        [],                   // "oscars" | "cannes"
+  genres:      [],
+  prix:        [],                   // films uniquement : "oscars" | "cannes"
   annees:      [ANNEE_MIN, ANNEE_MAX],
   noteMin:     0,
-  duree:       [0, DUREE_MAX],
-  pays:        [],                   // ISO 3166-1
-  plateformes: [],                   // identifiants TMDB, en chaîne
+  duree:       [0, DUREE_MAX],       // films uniquement
+  statutTv:    "",                   // séries uniquement : "" | "3" | "0"
+  pays:        [],
+  plateformes: [],
   tri:         "popularity.desc",
 };
 
 // ─── Lecture de l'état ────────────────────────────────────────────────────────
 
-/** Nombre de critères réellement posés — alimente le badge du bouton. */
-export function nbFiltresActifs(f) {
-  let n = f.genres.length + f.prix.length + f.pays.length + f.plateformes.length;
+/** Nombre de critères réellement posés (alimente le badge du bouton). */
+export function nbFiltresActifs(f, mediaType = "movie") {
+  let n = f.genres.length + f.pays.length + f.plateformes.length;
+  if (mediaType === "movie") {
+    n += f.prix.length;
+    if (f.duree[0] > 0 || f.duree[1] < DUREE_MAX) n += 1;
+  } else {
+    if (f.statutTv) n += 1;
+  }
   if (f.annees[0] > ANNEE_MIN || f.annees[1] < ANNEE_MAX) n += 1;
   if (f.noteMin > 0) n += 1;
-  if (f.duree[0] > 0 || f.duree[1] < DUREE_MAX) n += 1;
   if (f.tri !== FILTRES_DEFAUT.tri) n += 1;
   return n;
 }
 
-export function aucunFiltre(f)  { return nbFiltresActifs(f) === 0; }
-export function aDesPrix(f)     { return f.prix.length > 0; }
-export function memesFiltres(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+export function aucunFiltre(f, mediaType = "movie") { return nbFiltresActifs(f, mediaType) === 0; }
+export function aDesPrix(f, mediaType = "movie")    { return mediaType === "movie" && f.prix.length > 0; }
+export function memesFiltres(a, b)                  { return JSON.stringify(a) === JSON.stringify(b); }
 
 // ─── Persistance ──────────────────────────────────────────────────────────────
 
-const CLE_STOCKAGE = "swochi_filtres";
+function cleStockage(mediaType) {
+  return mediaType === "tv" ? "swochi_filtres_tv" : "swochi_filtres";
+}
 
-/** Fusionne avec les valeurs par défaut : un filtre ajouté plus tard ne doit
-    pas casser un état sauvegardé par une version antérieure. */
-export function lireFiltres() {
+export function lireFiltres(mediaType = "movie") {
   try {
-    const brut = JSON.parse(localStorage.getItem(CLE_STOCKAGE) || "null");
+    const brut = JSON.parse(localStorage.getItem(cleStockage(mediaType)) || "null");
     if (!brut) return FILTRES_DEFAUT;
+    const trisValides = trisPour(mediaType).map(t => t.valeur);
     return {
       ...FILTRES_DEFAUT,
       ...brut,
-      annees: Array.isArray(brut.annees) ? brut.annees : FILTRES_DEFAUT.annees,
-      duree:  Array.isArray(brut.duree)  ? brut.duree  : FILTRES_DEFAUT.duree,
-      genres:      Array.isArray(brut.genres)      ? brut.genres.map(String)      : [],
-      pays:        Array.isArray(brut.pays)         ? brut.pays                     : [],
-      prix:        Array.isArray(brut.prix)         ? brut.prix                     : [],
-      plateformes: Array.isArray(brut.plateformes)  ? brut.plateformes.map(String)  : [],
+      annees:      Array.isArray(brut.annees)      ? brut.annees                 : FILTRES_DEFAUT.annees,
+      duree:       Array.isArray(brut.duree)       ? brut.duree                  : FILTRES_DEFAUT.duree,
+      genres:      Array.isArray(brut.genres)      ? brut.genres.map(String)     : [],
+      pays:        Array.isArray(brut.pays)        ? brut.pays                   : [],
+      prix:        Array.isArray(brut.prix)        ? brut.prix                   : [],
+      plateformes: Array.isArray(brut.plateformes) ? brut.plateformes.map(String) : [],
+      statutTv:    typeof brut.statutTv === "string" ? brut.statutTv             : "",
+      tri:         trisValides.includes(brut.tri)  ? brut.tri                    : FILTRES_DEFAUT.tri,
     };
   } catch {
     return FILTRES_DEFAUT;
   }
 }
 
-export function ecrireFiltres(f) {
-  try { localStorage.setItem(CLE_STOCKAGE, JSON.stringify(f)); } catch { /* quota plein */ }
+export function ecrireFiltres(f, mediaType = "movie") {
+  try { localStorage.setItem(cleStockage(mediaType), JSON.stringify(f)); } catch { /* quota plein */ }
 }
 
 // ─── Requêtes TMDB ────────────────────────────────────────────────────────────
 
 function aujourdhui() { return new Date().toISOString().slice(0, 10); }
 
-/** Traduit les filtres en paramètres /discover. */
-export function paramsDiscover(f, page, cle) {
+/** Traduit les filtres en paramètres /discover/movie ou /discover/tv. */
+export function paramsDiscover(f, page, cle, mediaType = "movie") {
+  const estTv = mediaType === "tv";
+  const trisValides = trisPour(mediaType).map(t => t.valeur);
+  const sortBy = trisValides.includes(f.tri) ? f.tri : FILTRES_DEFAUT.tri;
+
   const p = new URLSearchParams({
     api_key: cle,
     language: "fr-FR",
     include_adult: "false",
-    sort_by: f.tri,
+    sort_by: sortBy,
     page: String(page),
   });
 
-  /* Plancher de votes, qui monte avec l'exigence : trier par note ou
-     réclamer une note minimale sur des fiches à trois votes ne produit
-     que du bruit. */
-  const plancher = f.tri === "vote_average.desc" ? 500 : (f.noteMin > 0 ? 300 : 100);
+  // Plancher de votes adapté : les séries ont globalement moins de votes sur TMDB que les blockbusters.
+  const plancher = estTv
+    ? (sortBy === "vote_average.desc" ? 300 : (f.noteMin > 0 ? 150 : 50))
+    : (sortBy === "vote_average.desc" ? 500 : (f.noteMin > 0 ? 300 : 100));
   p.set("vote_count.gte", String(plancher));
 
   if (f.genres.length) p.set("with_genres", f.genres.join("|"));
   if (f.pays.length)   p.set("with_origin_country", f.pays.join("|"));
   if (f.noteMin > 0)   p.set("vote_average.gte", String(f.noteMin));
 
-  /* Abonnement (flatrate) uniquement : « j'ai Netflix » veut dire inclus
-     dans l'abonnement, pas la location ou l'achat à l'acte, qui restent
-     possibles sur pratiquement n'importe quel film. watch_region est
-     obligatoire dès qu'on filtre par prestataire, sans quoi TMDB retombe
-     sur les États-Unis par défaut. */
   if (f.plateformes.length) {
     p.set("with_watch_providers", f.plateformes.join("|"));
     p.set("with_watch_monetization_types", "flatrate");
     p.set("watch_region", REGION_VISIONNAGE);
   }
 
-  if (f.annees[0] > ANNEE_MIN) p.set("primary_release_date.gte", `${f.annees[0]}-01-01`);
-  /* Borne haute toujours posée : sans elle, le catalogue remonte des films
-     annoncés mais pas encore sortis, impossibles à voir. */
-  p.set("primary_release_date.lte",
-        f.annees[1] >= ANNEE_MAX ? aujourdhui() : `${f.annees[1]}-12-31`);
+  const champDate = estTv ? "first_air_date" : "primary_release_date";
+  if (f.annees[0] > ANNEE_MIN) p.set(`${champDate}.gte`, `${f.annees[0]}-01-01`);
+  p.set(`${champDate}.lte`, f.annees[1] >= ANNEE_MAX ? aujourdhui() : `${f.annees[1]}-12-31`);
 
-  if (f.duree[0] > 0)         p.set("with_runtime.gte", String(f.duree[0]));
-  if (f.duree[1] < DUREE_MAX) p.set("with_runtime.lte", String(f.duree[1]));
+  if (estTv) {
+    if (f.statutTv) p.set("with_status", f.statutTv);
+  } else {
+    if (f.duree[0] > 0)         p.set("with_runtime.gte", String(f.duree[0]));
+    if (f.duree[1] < DUREE_MAX) p.set("with_runtime.lte", String(f.duree[1]));
+  }
 
   return p;
 }
 
-export function urlDiscover(f, page, cle) {
-  return `${TMDB}/discover/movie?${paramsDiscover(f, page, cle)}`;
+export function urlDiscover(f, page, cle, mediaType = "movie") {
+  const endpoint = mediaType === "tv" ? "tv" : "movie";
+  return `${TMDB}/discover/${endpoint}?${paramsDiscover(f, page, cle, endpoint)}`;
 }
 
-/** Total de films correspondants — alimente le compteur du panneau. */
-export async function compterResultats(f, cle, signal) {
-  const r = await fetch(`${TMDB}/discover/movie?${paramsDiscover(f, 1, cle)}`, { signal });
+/** Total d'œuvres correspondantes (alimente le compteur en pied de panneau). */
+export async function compterResultats(f, cle, signal, mediaType = "movie") {
+  const endpoint = mediaType === "tv" ? "tv" : "movie";
+  const r = await fetch(`${TMDB}/discover/${endpoint}?${paramsDiscover(f, 1, cle, endpoint)}`, { signal });
   const d = await r.json();
   return d.total_results ?? 0;
 }
 
-// ─── Films primés ─────────────────────────────────────────────────────────────
-/* TMDB n'expose aucune donnée de récompense : ses mots-clés « award winner »,
-   « oscar » et « palme d'or » totalisent 44 films, presque tous obscurs.
-   Le palmarès est donc figé côté app (voir scripts/palmares.py) et les fiches
-   sont récupérées une à une. Le vivier est petit — 174 films — donc on le
-   parcourt par lots au lieu de paginer sur /discover. */
+// ─── Films primés (mode films uniquement) ─────────────────────────────────────
 
 const LOT_PRIX = 30;
 const cacheFiches = new Map();
 
-/** Ordre pseudo-aléatoire mais stable : deux chargements successifs doivent
-    parcourir le vivier dans le même ordre, sinon la pagination se répète. */
 function rang(id) { return Math.imul(id, 2654435761) >>> 0; }
 
 function vivier(f) {
@@ -256,10 +282,10 @@ function vivier(f) {
 
 export function tailleVivier(f) { return vivier(f).length; }
 
-/** Met une fiche /movie/{id} à la forme des résultats /discover. */
 function normaliser(d) {
   return {
     id: d.id,
+    mediaType: "movie",
     title: d.title,
     poster_path: d.poster_path,
     backdrop_path: d.backdrop_path,
@@ -270,9 +296,6 @@ function normaliser(d) {
     genre_ids: (d.genres || []).map(g => g.id),
     runtime: d.runtime,
     origin_country: d.origin_country || [],
-    /* `append_to_response=watch/providers` sur /movie/{id} ramène cette
-       donnée dans le même appel : aucun coût réseau supplémentaire pour
-       filtrer aussi le palmarès par plateforme. */
     plateformes: (d["watch/providers"]?.results?.[REGION_VISIONNAGE]?.flatrate || []).map(p => p.provider_id),
   };
 }
@@ -290,8 +313,6 @@ async function fiche(id, cle) {
   }
 }
 
-/** Les autres critères ne peuvent pas passer par l'API pour les primés :
-    on les applique sur la fiche récupérée. */
 export function correspond(film, f) {
   const annee = film.release_date ? Number(film.release_date.slice(0, 4)) : null;
   if (annee && (annee < f.annees[0] || annee > f.annees[1])) return false;
@@ -304,13 +325,12 @@ export function correspond(film, f) {
   return true;
 }
 
-/** Un lot de films primés. `page` démarre à 1 et sert de curseur. */
 export async function chargerPrimes(f, page, cle, exclus) {
   const ordre  = vivier(f);
   const debut  = Math.max(0, (page - 1) * LOT_PRIX);
   const lot    = ordre.slice(debut, debut + LOT_PRIX);
   const vus    = new Set(exclus);
-  const fiches = await Promise.all(lot.filter(id => !vus.has(id)).map(id => fiche(id, cle)));
+  const fiches = await Promise.all(lot.filter(id => !vus.has(`movie:${id}`)).map(id => fiche(id, cle)));
   return {
     films:  fiches.filter(x => x && correspond(x, f)),
     epuise: debut + LOT_PRIX >= ordre.length,

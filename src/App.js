@@ -19,8 +19,8 @@ import { useBoutonRetour, vibrer } from "./native";
 import { ICONES_NAV, IconeSoleil, IconeLune, IconeCroix, IconeOeil, IconeCoeur, IconeRetour, IconeRecherche, IconeFleche } from "./Icones";
 import PanneauFiltres, { BoutonFiltres } from "./PanneauFiltres";
 import {
-  FILTRES_DEFAUT, aDesPrix, aucunFiltre, chargerPrimes, ecrireFiltres,
-  lireFiltres, memesFiltres, nbFiltresActifs, urlDiscover,
+  FILTRES_DEFAUT, aDesPrix, aucunFiltre, chargerPrimes, cleMedia, ecrireFiltres,
+  lireFiltres, memesFiltres, nbFiltresActifs, normaliserMedia, typeDe, urlDiscover,
 } from "./filtres";
 
 // ─── Constantes ──────────────────────────────────────────────────────────────
@@ -30,11 +30,36 @@ const TMDB_KEY = process.env.REACT_APP_TMDB_KEY;
 const NAV_ITEMS = [
   { key: "swipe", label: "Découvrir" },
   { key: "match", label: "Amis"      },
-  { key: "mesfilms", label: "Mes films" },
+  { key: "mesfilms", label: "Mes listes" },
   { key: "profil", label: "Profil"    },
 ];
 
-const LISTES_VIDES = { aVoir: [], pasInteresse: [], dejavu: [] };
+const LISTES_VIDES = { aVoir: [], enCours: [], pasInteresse: [], dejavu: [] };
+
+function normaliserListes(l) {
+  return {
+    aVoir:        l?.aVoir || [],
+    enCours:      l?.enCours || [],
+    pasInteresse: l?.pasInteresse || [],
+    dejavu:       l?.dejavu || [],
+  };
+}
+
+function clesSwipesDe(l) {
+  const n = normaliserListes(l);
+  return [...n.aVoir, ...n.enCours, ...n.pasInteresse, ...n.dejavu].map(cleMedia);
+}
+
+function migrerSwipes(arr) {
+  return (arr || []).map(x => {
+    if (typeof x === "string" && x.includes(":")) return x;
+    return `movie:${x}`;
+  });
+}
+
+function clePage(mediaType) {
+  return mediaType === "tv" ? "swochi_page_tv" : "swochi_page";
+}
 
 // Lecture sûre du localStorage : un JSON corrompu ne doit pas casser le démarrage.
 function lireStockageJson(cle, defaut) {
@@ -49,15 +74,19 @@ function lireStockageJson(cle, defaut) {
 }
 
 // Ne stocke que les champs utiles à MesFilms, Match et Profil (sans synopsis :
-// MesFilms le charge à la demande) pour rester largement sous la limite 1 Mo Firestore.
+// FicheFilm le charge à la demande) pour rester largement sous la limite 1 Mo Firestore.
+// mediaType n'est stocké que pour les séries ("tv") afin d'économiser de l'espace et rester rétrocompatible.
 function compacterFilm(f, avecGenres = true) {
   const out = {
     id: f.id,
-    title: f.title || "",
+    title: f.title || f.name || "",
     poster_path: f.poster_path || null,
-    release_date: (f.release_date || "").slice(0, 4),
+    release_date: (f.release_date || f.first_air_date || "").slice(0, 4),
     vote_average: f.vote_average ? Math.round(f.vote_average * 10) / 10 : 0,
   };
+  if (typeDe(f) === "tv") {
+    out.mediaType = "tv";
+  }
   if (avecGenres && Array.isArray(f.genre_ids) && f.genre_ids.length) {
     out.genre_ids = f.genre_ids;
   }
@@ -67,18 +96,24 @@ function compacterFilm(f, avecGenres = true) {
   return out;
 }
 
-// Graines de recommandations : coups de cœur et films aimés en priorité, complétés par « À voir ».
-function grainesReco(l) {
-  const dejavu = l?.dejavu || [];
-  const aVoir  = l?.aVoir  || [];
-  const adores = dejavu.filter(f => f.avis === "adore").slice(-3).reverse();
-  const aimes  = dejavu.filter(f => f.avis === "aime").slice(-2).reverse();
-  const recentsAVoir = aVoir.slice(-5).reverse();
+// Graines de recommandations : coups de cœur et titres aimés en priorité, filtrés sur le type de média actif.
+function grainesReco(l, mediaType = "movie") {
+  const n = normaliserListes(l);
+  const filtrer = arr => arr.filter(f => typeDe(f) === mediaType);
+  const dejavu  = filtrer(n.dejavu);
+  const enCours = filtrer(n.enCours);
+  const aVoir   = filtrer(n.aVoir);
+  const adores  = [...dejavu, ...enCours].filter(f => f.avis === "adore").slice(-3).reverse();
+  const aimes   = [...dejavu, ...enCours].filter(f => f.avis === "aime").slice(-2).reverse();
+  const recentsEnCours = enCours.slice(-2).reverse();
+  const recentsAVoir   = aVoir.slice(-5).reverse();
   const vus = new Set();
   const res = [];
-  for (const f of [...adores, ...aimes, ...recentsAVoir]) {
-    if (!f || vus.has(f.id)) continue;
-    vus.add(f.id);
+  for (const f of [...adores, ...aimes, ...recentsEnCours, ...recentsAVoir]) {
+    if (!f) continue;
+    const c = cleMedia(f);
+    if (vus.has(c)) continue;
+    vus.add(c);
     res.push(f);
     if (res.length >= 5) break;
   }
@@ -86,34 +121,33 @@ function grainesReco(l) {
 }
 
 function compacterListes(l) {
+  const n = normaliserListes(l);
   return {
-    aVoir:        (l?.aVoir || []).map(f => compacterFilm(f, true)),
-    dejavu:       (l?.dejavu || []).map(f => compacterFilm(f, true)),
-    pasInteresse: (l?.pasInteresse || []).map(f => compacterFilm(f, false)),
+    aVoir:        n.aVoir.map(f => compacterFilm(f, true)),
+    enCours:      n.enCours.map(f => compacterFilm(f, true)),
+    dejavu:       n.dejavu.map(f => compacterFilm(f, true)),
+    pasInteresse: n.pasInteresse.map(f => compacterFilm(f, false)),
   };
 }
 
 // Fusionne des listes invité dans un compte existant sans créer de doublons.
 function fusionnerListes(base, invite) {
-  const b = {
-    aVoir: base?.aVoir || [],
-    pasInteresse: base?.pasInteresse || [],
-    dejavu: base?.dejavu || [],
-  };
+  const b = normaliserListes(base);
   if (!invite) return { listes: b, modifie: false };
-  const deja = new Set([
-    ...b.aVoir, ...b.pasInteresse, ...b.dejavu,
-  ].map(f => f.id));
+  const deja = new Set(clesSwipesDe(b));
   let modifie = false;
   const resultat = {
     aVoir: [...b.aVoir],
+    enCours: [...b.enCours],
     pasInteresse: [...b.pasInteresse],
     dejavu: [...b.dejavu],
   };
-  for (const cle of ["aVoir", "pasInteresse", "dejavu"]) {
+  for (const cle of ["aVoir", "enCours", "pasInteresse", "dejavu"]) {
     for (const f of invite[cle] || []) {
-      if (!f || deja.has(f.id)) continue;
-      deja.add(f.id);
+      if (!f) continue;
+      const cm = cleMedia(f);
+      if (deja.has(cm)) continue;
+      deja.add(cm);
       resultat[cle].push(compacterFilm(f, cle !== "pasInteresse"));
       modifie = true;
     }
@@ -134,16 +168,23 @@ function App() {
   const [tentativeUser, setTentativeUser]     = useState(0);
   const [isGuest, setIsGuest]             = useState(true);
 
-  // Films
+  // Catalogue Films & Séries
+  const [mediaActif, setMediaActif]       = useState("movie");
   const [films, setFilms]                 = useState([]);
   const [index, setIndex]                 = useState(0);
   const [page, setPage]                   = useState(1);
   const [loadingFilms, setLoadingFilms]   = useState(true);
   const [filmsCherches, setFilmsCherches] = useState(false);      // true dès le 1er chargement réussi
-  const [genres, setGenres]               = useState([]);
-  const [filtres, setFiltres]             = useState(lireFiltres);
+  const [genresMovie, setGenresMovie]     = useState([]);
+  const [genresTv, setGenresTv]           = useState([]);
+  const [filtresMovie, setFiltresMovie]   = useState(() => lireFiltres("movie"));
+  const [filtresTv, setFiltresTv]         = useState(() => lireFiltres("tv"));
   const [historique, setHistorique]       = useState([]);
   const [dejaSwiped, setDejaSwiped]       = useState([]);
+
+  const genres  = mediaActif === "tv" ? genresTv : genresMovie;
+  const filtres = mediaActif === "tv" ? filtresTv : filtresMovie;
+  const tousGenres = [...genresMovie, ...genresTv.filter(g => !genresMovie.some(m => m.id === g.id))];
 
   // Listes utilisateur
   const [listes, setListes]               = useState(LISTES_VIDES);
@@ -249,13 +290,17 @@ function App() {
     return () => unsubscribe();
   }, []);
 
-  // ── Chargement des genres TMDB ───────────────────────────────────────────────
+  // ── Chargement des genres TMDB (Films & Séries) ──────────────────────────────
 
   useEffect(() => {
     fetch(`https://api.themoviedb.org/3/genre/movie/list?api_key=${TMDB_KEY}&language=fr-FR`)
       .then(r => { if (!r.ok) throw new Error("genres"); return r.json(); })
-      .then(data => setGenres(data.genres || []))
+      .then(data => setGenresMovie(data.genres || []))
       .catch(() => { /* hors ligne : le reste de l'app reste utilisable */ });
+    fetch(`https://api.themoviedb.org/3/genre/tv/list?api_key=${TMDB_KEY}&language=fr-FR`)
+      .then(r => { if (!r.ok) throw new Error("genres-tv"); return r.json(); })
+      .then(data => setGenresTv(data.genres || []))
+      .catch(() => { /* hors ligne */ });
   }, []);
 
   // ── Données utilisateur connecté ─────────────────────────────────────────────
@@ -278,9 +323,7 @@ function App() {
         if (!snap) { setLoadingUserData(false); return; }
 
         const aUnPseudo = snap.exists() && Boolean(snap.data().username);
-        const listesBase = snap.exists() && snap.data().listes
-          ? snap.data().listes
-          : LISTES_VIDES;
+        const listesBase = normaliserListes(snap.exists() ? snap.data().listes : null);
 
         if (!aUnPseudo) {
           // Nouveau compte : on garde les swipes invité pour les sauvegarder
@@ -300,21 +343,17 @@ function App() {
         listesInviteRef.current = null;
 
         if (modifie) {
-          updateDoc(doc(db, "users", user.uid), { listes: listesFusionnees }).catch(() => {});
+          updateDoc(doc(db, "users", user.uid), { listes: compacterListes(listesFusionnees) }).catch(() => {});
         }
 
-        const idsDejaSwiped = [
-          ...listesFusionnees.aVoir,
-          ...listesFusionnees.pasInteresse,
-          ...listesFusionnees.dejavu,
-        ].map(f => f.id);
+        const idsDejaSwiped = clesSwipesDe(listesFusionnees);
 
         setListes(listesFusionnees);
         setDejaSwiped(idsDejaSwiped);
         setUsername(snap.data().username);
 
-        const pageRestauree = parseInt(localStorage.getItem("swochi_page") || "1", 10);
-        chargerFilms(pageRestauree, idsDejaSwiped, [], filtres, grainesReco(listesFusionnees));
+        const pageRestauree = parseInt(localStorage.getItem(clePage(mediaActif)) || "1", 10);
+        chargerFilms(pageRestauree, idsDejaSwiped, [], filtres, grainesReco(listesFusionnees, mediaActif), mediaActif);
         if (!localStorage.getItem("swochi_onboarded")) setShowOnboarding(true);
 
         setLoadingUserData(false);
@@ -327,10 +366,10 @@ function App() {
   useEffect(() => {
     if (!isGuest) return;
     if (loading)  return; // attendre la réponse Firebase
-    if (user)     return; // Firebase a confirmé un compte → pas de mode invité
+    if (user)     return; // Firebase a confirmé un compte -> pas de mode invité
 
-    const savedListes = lireStockageJson("swochi_guest_listes", null) || LISTES_VIDES;
-    const savedSwiped = lireStockageJson("swochi_guest_swiped", []);
+    const savedListes = normaliserListes(lireStockageJson("swochi_guest_listes", null));
+    const savedSwiped = migrerSwipes(lireStockageJson("swochi_guest_swiped", []));
 
     setListes(savedListes);
     setDejaSwiped(savedSwiped);
@@ -338,36 +377,33 @@ function App() {
     setFilms([]);
     setHistorique([]);
     swipesInvite.current = 0;
-    const pageRestauree = parseInt(localStorage.getItem("swochi_page") || "1", 10);
-    chargerFilms(pageRestauree, savedSwiped, [], filtres, grainesReco(savedListes));
+    const pageRestauree = parseInt(localStorage.getItem(clePage(mediaActif)) || "1", 10);
+    chargerFilms(pageRestauree, savedSwiped, [], filtres, grainesReco(savedListes, mediaActif), mediaActif);
     if (!localStorage.getItem("swochi_onboarded")) setShowOnboarding(true);
   }, [isGuest, loading, user]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // ── Chargement des films ─────────────────────────────────────────────────────
+  // ── Chargement du catalogue (Films ou Séries) ────────────────────────────────
 
-  async function fetchPage(numPage, f) {
-    const r = await fetch(urlDiscover(f, numPage, TMDB_KEY));
+  async function fetchPage(numPage, f, mediaType = "movie") {
+    const r = await fetch(urlDiscover(f, numPage, TMDB_KEY, mediaType));
     if (!r.ok) throw new Error(`TMDB ${r.status}`);
     const data = await r.json();
-    return data.results ?? [];
+    return (data.results ?? []).map(x => normaliserMedia(x, mediaType));
   }
 
-  // Récupère les recommandations TMDB basées sur un film aimé
-  async function fetchRecommandations(filmId) {
-    const url = `https://api.themoviedb.org/3/movie/${filmId}/recommendations?api_key=${TMDB_KEY}&language=fr-FR&page=1`;
+  // Récupère les recommandations TMDB basées sur un film ou une série aimé(e)
+  async function fetchRecommandations(item) {
+    const mt = typeDe(item);
+    const url = `https://api.themoviedb.org/3/${mt}/${item.id}/recommendations?api_key=${TMDB_KEY}&language=fr-FR&page=1`;
     const r = await fetch(url);
     if (!r.ok) return [];
     const data = await r.json();
-    return data.results ?? [];
+    return (data.results ?? []).map(x => normaliserMedia(x, mt));
   }
 
-  // Charge les films selon les filtres actifs. Trois régimes :
-  //   • un filtre « récompenses » → on parcourt le palmarès figé (voir filtres.js) ;
-  //   • aucun filtre du tout      → recommandations TMDB d'après les films aimés,
-  //                                 complétées par le catalogue ;
-  //   • filtres posés             → catalogue seul, sinon les recommandations
-  //                                 ramèneraient des films hors critères.
-  async function chargerFilms(pageDebut, swipes, filmsExistants, f, filmsAimesParam) {
+  // Charge les films ou séries selon les filtres actifs.
+  async function chargerFilms(pageDebut, swipes, filmsExistants, f, filmsAimesParam, mediaTypeParam) {
+    const mediaType = mediaTypeParam ?? mediaActif;
     fetchIdRef.current += 1;
     const monId = fetchIdRef.current;
     setLoadingFilms(true);
@@ -377,43 +413,41 @@ function App() {
       const vus        = new Set(swipes);   // déjà swipés + déjà retenus ici
       let pageCourante = pageDebut;
 
-      // Retient un film s'il a une affiche et n'a pas déjà été vu ou collecté.
-      const retenir = film => {
-        if (!film || !film.poster_path || vus.has(film.id)) return;
-        vus.add(film.id);
-        nouveaux.push(film);
+      // Retient un titre s'il a une affiche et n'a pas déjà été vu ou collecté.
+      const retenir = item => {
+        if (!item || !item.poster_path) return;
+        const c = cleMedia(item);
+        if (vus.has(c)) return;
+        vus.add(c);
+        nouveaux.push(item);
       };
 
-      if (aDesPrix(f)) {
-        // ── Palmarès ────────────────────────────────────────────────────────
-        // Vivier de 174 titres : on avance par lots jusqu'à en avoir assez
-        // qui passent les autres critères, ou jusqu'à l'épuiser.
+      if (aDesPrix(f, mediaType)) {
         let epuise = false, tentatives = 0;
         while (nouveaux.length < 6 && !epuise && tentatives < 8) {
           const lot = await chargerPrimes(f, pageCourante, TMDB_KEY, swipes);
           if (monId !== fetchIdRef.current) return;
-          lot.films.forEach(retenir);
+          lot.films.forEach(x => retenir(normaliserMedia(x, "movie")));
           epuise   = lot.epuise;
           pageCourante += 1;
           tentatives   += 1;
         }
       } else {
-        // ── Étape 1 : recommandations personnalisées ──────────────────────────
-        // Seulement si l'utilisateur a des films aimés / à voir et qu'aucun filtre n'est posé
-        const graines = filmsAimesParam ?? grainesReco(listes);
-        if (graines.length >= 2 && aucunFiltre(f)) {
-          const resultats = await Promise.all(graines.map(x => fetchRecommandations(x.id)));
+        // Étape 1 : recommandations personnalisées (uniquement sans filtre)
+        const graines = filmsAimesParam ?? grainesReco(listes, mediaType);
+        if (graines.length >= 2 && aucunFiltre(f, mediaType)) {
+          const resultats = await Promise.all(graines.map(x => fetchRecommandations(x)));
           if (monId !== fetchIdRef.current) return;
 
           resultats.flat().forEach(retenir);
         }
 
-        // ── Étape 2 : catalogue général pour compléter ────────────────────────
+        // Étape 2 : catalogue général pour compléter
         let tentatives = 0;
         const MAX = 8;
         while (nouveaux.length < 6 && tentatives < MAX && pageCourante <= 490) {
           const pages = await Promise.all(
-            [pageCourante, pageCourante + 1, pageCourante + 2].map(n => fetchPage(n, f))
+            [pageCourante, pageCourante + 1, pageCourante + 2].map(n => fetchPage(n, f, mediaType))
           );
           pages.flat().forEach(retenir);
           pageCourante += 3;
@@ -425,10 +459,10 @@ function App() {
       setFilms([...filmsExistants, ...nouveaux]);
       setPage(pageCourante);
       setFilmsCherches(true);
-      localStorage.setItem("swochi_page", String(pageCourante));
+      localStorage.setItem(clePage(mediaType), String(pageCourante));
     } catch (e) {
-      console.error("Erreur chargement films:", e);
-      afficherToast("Impossible de charger les films. Vérifiez votre connexion.");
+      console.error("Erreur chargement catalogue:", e);
+      afficherToast("Impossible de charger le catalogue. Vérifiez votre connexion.");
     } finally {
       if (monId === fetchIdRef.current) setLoadingFilms(false);
     }
@@ -480,15 +514,11 @@ function App() {
       localStorage.removeItem("swochi_guest_listes");
       localStorage.removeItem("swochi_guest_swiped");
       listesInviteRef.current = null;
-      const idsInit = [
-        ...listesInitiales.aVoir,
-        ...listesInitiales.pasInteresse,
-        ...listesInitiales.dejavu,
-      ].map(f => f.id);
+      const idsInit = clesSwipesDe(listesInitiales);
       setListes(listesInitiales);
       setDejaSwiped(idsInit);
       setUsername(pseudo);
-      chargerFilms(1, idsInit, [], filtres, grainesReco(listesInitiales));
+      chargerFilms(1, idsInit, [], filtres, grainesReco(listesInitiales, mediaActif), mediaActif);
       if (!localStorage.getItem("swochi_onboarded")) setShowOnboarding(true);
     } catch (e) {
       setUsernameError(e.message || "Une erreur est survenue, réessayez.");
@@ -501,14 +531,15 @@ function App() {
     const film = films[index];
     if (!film) return;
     const filmCompact = compacterFilm(film, direction !== "left");
+    const cm = cleMedia(filmCompact);
 
     // Mettre à jour la liste correspondante
     const newListes = { ...listes };
     if (direction === "right") newListes.aVoir        = [...listes.aVoir, filmCompact];
     if (direction === "left")  newListes.pasInteresse = [...listes.pasInteresse, filmCompact];
-    if (direction === "up")    newListes.dejavu        = [...listes.dejavu, filmCompact];
+    if (direction === "up")    newListes.dejavu       = [...listes.dejavu, filmCompact];
 
-    const newSwiped = [...dejaSwiped, film.id];
+    const newSwiped = [...dejaSwiped, cm];
     setListes(newListes);
     setDejaSwiped(newSwiped);
     setIndex(i => i + 1);
@@ -518,7 +549,7 @@ function App() {
     // Avis rapide non bloquant après un swipe « Déjà vu »
     if (avisTimer.current) clearTimeout(avisTimer.current);
     if (direction === "up") {
-      setAvisRapide({ id: filmCompact.id, title: filmCompact.title });
+      setAvisRapide({ cle: cm, title: filmCompact.title });
       avisTimer.current = setTimeout(() => setAvisRapide(null), 5000);
     } else {
       setAvisRapide(null);
@@ -530,25 +561,27 @@ function App() {
       if (swipesInvite.current === 10) setShowGuestPrompt(true);
     }
 
-    // Charger plus de films en avance quand il en reste peu
+    // Charger plus de titres en avance quand il en reste peu
     const nextIndex = index + 1;
     if (nextIndex >= films.length - 15 && !loadingFilms) {
-      // `page` pointe déjà sur la prochaine page non lue : y ajouter 1 en sautait une.
-      chargerFilms(page, newSwiped, [...films], filtres, grainesReco(newListes));
+      chargerFilms(page, newSwiped, [...films], filtres, grainesReco(newListes, mediaActif), mediaActif);
     }
   }
 
-  // Enregistre (ou efface) l'avis sur un film déjà vu
-  function handleNoter(filmId, avis) {
+  // Enregistre (ou efface) l'avis sur un titre déjà vu ou en cours
+  function handleNoter(mediaCle, avis) {
+    const cleCible = String(mediaCle).includes(":") ? String(mediaCle) : `movie:${mediaCle}`;
+    const maj = arr => arr.map(f => {
+      if (cleMedia(f) !== cleCible) return f;
+      const copie = { ...f };
+      if (avis) copie.avis = avis;
+      else delete copie.avis;
+      return copie;
+    });
     const newListes = {
       ...listes,
-      dejavu: listes.dejavu.map(f => {
-        if (f.id !== filmId) return f;
-        const copie = { ...f };
-        if (avis) copie.avis = avis;
-        else delete copie.avis;
-        return copie;
-      }),
+      dejavu: maj(listes.dejavu),
+      enCours: maj(listes.enCours),
     };
     setListes(newListes);
     sauvegarderListes(newListes, dejaSwiped);
@@ -557,13 +590,14 @@ function App() {
   function handleRetour() {
     if (historique.length === 0) return;
     const { film, direction } = historique[historique.length - 1];
+    const cm = cleMedia(film);
 
     const newListes = { ...listes };
-    if (direction === "right") newListes.aVoir        = listes.aVoir.filter(f => f.id !== film.id);
-    if (direction === "left")  newListes.pasInteresse = listes.pasInteresse.filter(f => f.id !== film.id);
-    if (direction === "up")    newListes.dejavu        = listes.dejavu.filter(f => f.id !== film.id);
+    if (direction === "right") newListes.aVoir        = listes.aVoir.filter(f => cleMedia(f) !== cm);
+    if (direction === "left")  newListes.pasInteresse = listes.pasInteresse.filter(f => cleMedia(f) !== cm);
+    if (direction === "up")    newListes.dejavu       = listes.dejavu.filter(f => cleMedia(f) !== cm);
 
-    const newSwiped = dejaSwiped.filter(id => id !== film.id);
+    const newSwiped = dejaSwiped.filter(c => c !== cm);
     setListes(newListes);
     setDejaSwiped(newSwiped);
     setIndex(i => i - 1);
@@ -571,51 +605,70 @@ function App() {
     sauvegarderListes(newListes, newSwiped);
   }
 
-  // Déplace un film d'une liste à une autre (depuis "Mes films")
+  // Déplace un titre d'une liste à une autre (depuis "Mes listes")
   function handleDeplacer(film, de, vers) {
+    const cm = cleMedia(film);
     const newListes = {
       ...listes,
-      [de]:   listes[de].filter(f => f.id !== film.id),
+      [de]:   listes[de].filter(f => cleMedia(f) !== cm),
       [vers]: [...listes[vers], compacterFilm(film, vers !== "pasInteresse")],
     };
     setListes(newListes);
     sauvegarderListes(newListes, dejaSwiped);
   }
 
-  // Supprime un film d'une liste (depuis "Mes films")
+  // Supprime un titre d'une liste (depuis "Mes listes")
   function handleSupprimer(film, de) {
-    const newListes = { ...listes, [de]: listes[de].filter(f => f.id !== film.id) };
-    const newSwiped = dejaSwiped.filter(id => id !== film.id);
+    const cm = cleMedia(film);
+    const newListes = { ...listes, [de]: listes[de].filter(f => cleMedia(f) !== cm) };
+    const newSwiped = dejaSwiped.filter(c => c !== cm);
     setListes(newListes);
     setDejaSwiped(newSwiped);
     sauvegarderListes(newListes, newSwiped);
   }
 
-  // Ajoute un film depuis la recherche (sans swipe)
+  // Ajoute un titre depuis la recherche (sans swipe)
   function ajouterFilmDansListe(film, liste) {
-    if (dejaSwiped.includes(film.id)) return;
-    const newSwiped = [...dejaSwiped, film.id];
+    const cm = cleMedia(film);
+    if (dejaSwiped.includes(cm)) return;
+    const newSwiped = [...dejaSwiped, cm];
     const newListes = { ...listes, [liste]: [...listes[liste], compacterFilm(film, liste !== "pasInteresse")] };
     setListes(newListes);
     setDejaSwiped(newSwiped);
     sauvegarderListes(newListes, newSwiped);
   }
 
-  // ── Filtres ─────────────────────────────────────────────────────────────────
+  // ── Bascule Films / Séries et filtres ───────────────────────────────────────
+
+  function changerMedia(nouveau) {
+    if (nouveau === mediaActif) return;
+    vibrer("leger");
+    setMediaActif(nouveau);
+    setFiltresOuverts(false);
+    setAvisRapide(null);
+    setIndex(0);
+    setFilms([]);
+    setHistorique([]);
+    const f = nouveau === "tv" ? filtresTv : filtresMovie;
+    const p = parseInt(localStorage.getItem(clePage(nouveau)) || "1", 10);
+    setPage(p);
+    chargerFilms(p, dejaSwiped, [], f, grainesReco(listes, nouveau), nouveau);
+  }
 
   // Repart de zéro : les filtres changent le vivier, pas l'ordre d'une liste
   // déjà chargée. Rien à faire si les critères sont identiques.
   function appliquerFiltres(nouveaux) {
     setFiltresOuverts(false);
     if (memesFiltres(nouveaux, filtres)) return;
-    setFiltres(nouveaux);
-    ecrireFiltres(nouveaux);
+    if (mediaActif === "tv") setFiltresTv(nouveaux);
+    else setFiltresMovie(nouveaux);
+    ecrireFiltres(nouveaux, mediaActif);
     setIndex(0);
     setPage(1);
     setFilms([]);
     setHistorique([]);
-    localStorage.removeItem("swochi_page");
-    chargerFilms(1, dejaSwiped, [], nouveaux);
+    localStorage.removeItem(clePage(mediaActif));
+    chargerFilms(1, dejaSwiped, [], nouveaux, null, mediaActif);
   }
 
   // Bandeau de genres : une pastille bascule le genre sans ouvrir le panneau.
@@ -696,6 +749,7 @@ function App() {
           listes={listes}
           dejaSwiped={dejaSwiped}
           onAVoir={f => ajouterFilmDansListe(f, "aVoir")}
+          onEnCours={f => ajouterFilmDansListe(f, "enCours")}
           onPasInteresse={f => ajouterFilmDansListe(f, "pasInteresse")}
           onDejaVu={f => ajouterFilmDansListe(f, "dejavu")}
           retourEnfantRef={retourEnfantRef}
@@ -705,6 +759,7 @@ function App() {
         <PanneauFiltres
           filtres={filtres}
           genres={genres}
+          mediaType={mediaActif}
           onAppliquer={appliquerFiltres}
           onFermer={() => setFiltresOuverts(false)}
         />
@@ -726,7 +781,7 @@ function App() {
         isGuest={isGuest}
         onSeConnecter={ouvrirConnexion}
         username={username}
-        totalSwipes={listes.aVoir.length + listes.dejavu.length + listes.pasInteresse.length}
+        totalSwipes={listes.aVoir.length + listes.enCours.length + listes.dejavu.length + listes.pasInteresse.length}
       />
 
       {/* ── Sidebar desktop ── */}
@@ -795,7 +850,7 @@ function App() {
                            minHeight: "var(--touch)", minWidth: "var(--touch)" }}>
                   <img src="/logo_swochi.svg" alt="Swochi" style={{ height: "30px" }} />
                 </button>
-                <button onClick={() => setRechercheOuverte(true)} aria-label="Rechercher un film"
+                <button onClick={() => setRechercheOuverte(true)} aria-label="Rechercher un film ou une série"
                   style={{
                     flex: 1, display: "flex", alignItems: "center", gap: "8px",
                     background: "var(--surface-2)", border: "1.5px solid var(--border-2)",
@@ -804,7 +859,7 @@ function App() {
                     color: "var(--text-3)", fontSize: "var(--t-sm)", fontFamily: "inherit",
                   }}>
                   <IconeRecherche taille={16} />
-                  <span style={{ flex: 1 }}>Rechercher un film…</span>
+                  <span style={{ flex: 1, textAlign: "left", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>Rechercher un film, une série…</span>
                 </button>
               </>
             ) : (
@@ -848,17 +903,67 @@ function App() {
             </div>
           )}
 
-          {/* Genres + pastilles des filtres actifs (uniquement sur l'onglet découvrir) */}
+          {/* Sélecteur Films / Séries + Genres (uniquement sur l'onglet découvrir) */}
           {onglet === "swipe" && (
-            <div className="genres-row">
-              <GenreScroll
-                genres={genres}
-                genresChoisis={filtres.genres}
-                filtres={filtres}
-                onBasculer={basculerGenre}
-                onRetirerFiltre={transformer => appliquerFiltres(transformer(filtres))}
-              />
-            </div>
+            <>
+              <div
+                role="tablist"
+                aria-label="Catalogue à découvrir"
+                style={{
+                  display: "flex",
+                  background: "var(--surface-2)",
+                  border: "1px solid var(--border)",
+                  borderRadius: "var(--r-pill)",
+                  padding: "3px",
+                  margin: "4px auto 8px",
+                  maxWidth: "248px",
+                  width: "100%",
+                  gap: "3px",
+                }}
+              >
+                {[
+                  { key: "movie", label: "Films" },
+                  { key: "tv",    label: "Séries" },
+                ].map(opt => {
+                  const actif = mediaActif === opt.key;
+                  return (
+                    <button
+                      key={opt.key}
+                      type="button"
+                      role="tab"
+                      aria-selected={actif}
+                      onClick={() => changerMedia(opt.key)}
+                      style={{
+                        flex: 1,
+                        border: "none",
+                        borderRadius: "var(--r-pill)",
+                        padding: "7px 14px",
+                        fontSize: "var(--t-sm)",
+                        fontWeight: actif ? "700" : "600",
+                        background: actif ? "var(--surface)" : "transparent",
+                        color: actif ? "var(--text)" : "var(--text-3)",
+                        boxShadow: actif ? "var(--shadow-sm)" : "none",
+                        cursor: "pointer",
+                        transition: "all 0.18s ease",
+                      }}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="genres-row">
+                <GenreScroll
+                  genres={genres}
+                  genresChoisis={filtres.genres}
+                  filtres={filtres}
+                  mediaType={mediaActif}
+                  onBasculer={basculerGenre}
+                  onRetirerFiltre={transformer => appliquerFiltres(transformer(filtres))}
+                />
+              </div>
+            </>
           )}
         </header>
 
@@ -888,14 +993,15 @@ function App() {
               {/* Carte à swiper */}
               <div className="swipe-center">
                 <div className="card-container" style={{ zIndex: 1 }}>
-                  {filmSuivant && <MovieCard key={filmSuivant.id + "-bg"} film={filmSuivant} onSwipe={() => {}} isTop={false} />}
-                  {filmActuel   && <MovieCard key={filmActuel.id} ref={carteRef} film={filmActuel}  onSwipe={handleSwipe}  isTop={true} retourEnfantRef={retourEnfantRef} />}
+                  {filmSuivant && <MovieCard key={`${cleMedia(filmSuivant)}-bg`} film={filmSuivant} onSwipe={() => {}} isTop={false} />}
+                  {filmActuel   && <MovieCard key={cleMedia(filmActuel)} ref={carteRef} film={filmActuel}  onSwipe={handleSwipe}  isTop={true} retourEnfantRef={retourEnfantRef} />}
                   {!filmActuel && loadingFilms  && <Spinner />}
                   {!filmActuel && !loadingFilms && filmsCherches && (
                     <EcranVide
-                      nbFiltres={nbFiltresActifs(filtres)}
+                      mediaType={mediaActif}
+                      nbFiltres={nbFiltresActifs(filtres, mediaActif)}
                       onEffacerFiltres={() => appliquerFiltres(FILTRES_DEFAUT)}
-                      onRelancer={() => { setIndex(0); setFilms([]); localStorage.removeItem("swochi_page"); chargerFilms(1, dejaSwiped, [], filtres); }}
+                      onRelancer={() => { setIndex(0); setFilms([]); localStorage.removeItem(clePage(mediaActif)); chargerFilms(1, dejaSwiped, [], filtres, null, mediaActif); }}
                     />
                   )}
                 </div>
@@ -904,7 +1010,7 @@ function App() {
                 {filmActuel && (
                   <div className="swipe-actions-mobile" style={{ zIndex: 1, marginTop: "20px", width: "100%" }}>
                     <div className="actions-row">
-                      <BoutonFiltres nb={nbFiltresActifs(filtres)} onClick={() => setFiltresOuverts(true)} />
+                      <BoutonFiltres nb={nbFiltresActifs(filtres, mediaActif)} onClick={() => setFiltresOuverts(true)} />
                       <button onClick={() => declencher("left")}  aria-label="Passer"  className="action-btn action-btn--pass"><IconeCroix taille={25} /></button>
                       <button onClick={() => declencher("up")}    aria-label="Déjà vu" className="action-btn action-btn--seen"><IconeOeil taille={25} /></button>
                       <button onClick={() => declencher("right")} aria-label="À voir"  className="action-btn action-btn--like"><IconeCoeur taille={26} /></button>
@@ -957,7 +1063,7 @@ function App() {
           {onglet === "profil" && (
             <div className="onglet-content">
               <ErrorBoundary>
-                <Profil username={username} user={user} listes={listes} genres={genres} isGuest={isGuest} onSeConnecter={ouvrirConnexion} />
+                <Profil username={username} user={user} listes={listes} genres={tousGenres} isGuest={isGuest} onSeConnecter={ouvrirConnexion} />
               </ErrorBoundary>
             </div>
           )}
@@ -1000,7 +1106,7 @@ function App() {
               aria-label={`${a.label} : ${avisRapide.title}`}
               onClick={() => {
                 vibrer("leger");
-                handleNoter(avisRapide.id, a.key);
+                handleNoter(avisRapide.cle, a.key);
                 setAvisRapide(null);
               }}
               style={{
@@ -1054,18 +1160,19 @@ function Spinner() {
 // Affiché quand il n'y a plus de films à swiper. Avec des filtres posés, le
 // vivier est souvent vide parce qu'ils sont trop serrés, pas parce qu'on a
 // tout vu : proposer « Recharger » enverrait alors dans le mur.
-function EcranVide({ onRelancer, nbFiltres, onEffacerFiltres }) {
+function EcranVide({ onRelancer, nbFiltres, onEffacerFiltres, mediaType = "movie" }) {
   const filtre = nbFiltres > 0;
+  const estSerie = mediaType === "tv";
   return (
     <div style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "16px", padding: "24px", textAlign: "center" }}>
-      <div style={{ fontSize: "52px" }}>{filtre ? "🎯" : "🎬"}</div>
+      <div style={{ fontSize: "52px" }}>{filtre ? "🎯" : estSerie ? "📺" : "🎬"}</div>
       <p style={{ margin: 0, fontSize: "var(--t-md)", fontWeight: "700", color: "var(--text)" }}>
         {filtre ? "Plus rien avec ces filtres" : "Tu as tout vu !"}
       </p>
       <p style={{ margin: 0, fontSize: "var(--t-sm)", color: "var(--text-3)", lineHeight: 1.6 }}>
         {filtre
-          ? `${nbFiltres} critère${nbFiltres > 1 ? "s" : ""} en cours. Élargis-les pour retrouver des films à découvrir.`
-          : "Impressionnant. Essaie un autre genre ou recharge pour découvrir de nouveaux films."}
+          ? `${nbFiltres} critère${nbFiltres > 1 ? "s" : ""} en cours. Élargis-les pour retrouver des ${estSerie ? "séries" : "films"} à découvrir.`
+          : `Impressionnant. Essaie un autre genre ou recharge pour découvrir de ${estSerie ? "nouvelles séries" : "nouveaux films"}.`}
       </p>
       <button onClick={filtre ? onEffacerFiltres : onRelancer} style={{
         marginTop: "4px", background: "var(--accent)", color: "white",

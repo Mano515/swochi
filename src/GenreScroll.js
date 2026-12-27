@@ -1,21 +1,31 @@
 import { useRef, useState, useEffect, useCallback } from "react";
 import { IconeCroix } from "./Icones";
-import { ANNEE_MIN, ANNEE_MAX, DUREE_MAX, FILTRES_DEFAUT, PAYS, PLATEFORMES, PRIX, TRIS } from "./filtres";
+import {
+  ANNEE_MIN, ANNEE_MAX, DUREE_MAX, FILTRES_DEFAUT,
+  PAYS, PLATEFORMES, PRIX, STATUTS_TV, trisPour,
+} from "./filtres";
 import { vibrer } from "./native";
 
 /* Construit les pastilles visibles des filtres non-genres actifs (plateformes,
-   récompenses, note, années, durée, pays, tri) pour les retirer en 1 tap. */
-function pastillesFiltresActifs(f) {
+   récompenses, statut, note, années, durée, pays, tri) pour les retirer en 1 tap. */
+function pastillesFiltresActifs(f, mediaType = "movie") {
   if (!f) return [];
   const items = [];
+  const estSerie = mediaType === "tv";
 
   for (const id of f.plateformes || []) {
     const pf = PLATEFORMES.find(p => String(p.id) === String(id));
     if (pf) items.push({ key: `pf-${id}`, label: pf.nom, retirer: prev => ({ ...prev, plateformes: prev.plateformes.filter(x => x !== id) }) });
   }
-  for (const code of f.prix || []) {
-    const pr = PRIX.find(p => p.valeur === code);
-    if (pr) items.push({ key: `prix-${code}`, label: pr.court, retirer: prev => ({ ...prev, prix: prev.prix.filter(x => x !== code) }) });
+  if (!estSerie) {
+    for (const code of f.prix || []) {
+      const pr = PRIX.find(p => p.valeur === code);
+      if (pr) items.push({ key: `prix-${code}`, label: pr.court, retirer: prev => ({ ...prev, prix: prev.prix.filter(x => x !== code) }) });
+    }
+  }
+  if (estSerie && f.statutTv) {
+    const st = STATUTS_TV.find(s => s.valeur === f.statutTv);
+    if (st) items.push({ key: "statutTv", label: st.label, retirer: prev => ({ ...prev, statutTv: "" }) });
   }
   if (f.noteMin > 0) {
     items.push({ key: "note", label: `★ ${f.noteMin.toFixed(1)}+`, retirer: prev => ({ ...prev, noteMin: 0 }) });
@@ -23,7 +33,7 @@ function pastillesFiltresActifs(f) {
   if (f.annees && (f.annees[0] > ANNEE_MIN || f.annees[1] < ANNEE_MAX)) {
     items.push({ key: "annees", label: `${f.annees[0]}-${f.annees[1]}`, retirer: prev => ({ ...prev, annees: FILTRES_DEFAUT.annees }) });
   }
-  if (f.duree && (f.duree[0] > 0 || f.duree[1] < DUREE_MAX)) {
+  if (!estSerie && f.duree && (f.duree[0] > 0 || f.duree[1] < DUREE_MAX)) {
     const fmt = m => (m >= DUREE_MAX ? "3h+" : m < 60 ? `${m}m` : `${Math.floor(m / 60)}h${m % 60 ? String(m % 60).padStart(2, "0") : ""}`);
     items.push({ key: "duree", label: `${fmt(f.duree[0])}-${fmt(f.duree[1])}`, retirer: prev => ({ ...prev, duree: FILTRES_DEFAUT.duree }) });
   }
@@ -32,20 +42,20 @@ function pastillesFiltresActifs(f) {
     if (py) items.push({ key: `pays-${code}`, label: `${py.drapeau} ${py.nom}`, retirer: prev => ({ ...prev, pays: prev.pays.filter(x => x !== code) }) });
   }
   if (f.tri && f.tri !== FILTRES_DEFAUT.tri) {
-    const tr = TRIS.find(t => t.valeur === f.tri);
+    const tr = trisPour(mediaType).find(t => t.valeur === f.tri);
     if (tr) items.push({ key: "tri", label: tr.label, retirer: prev => ({ ...prev, tri: FILTRES_DEFAUT.tri }) });
   }
   return items;
 }
 
 /* Bandeau de genres + pastilles retirables des filtres actifs. */
-function GenreScroll({ genres, genresChoisis, filtres, onBasculer, onRetirerFiltre }) {
+function GenreScroll({ genres, genresChoisis, filtres, mediaType = "movie", onBasculer, onRetirerFiltre }) {
   const scrollRef = useRef(null);
   const [fadeLeft, setFadeLeft]   = useState(false);
   const [fadeRight, setFadeRight] = useState(true);
 
   const drag = useRef({ actif: false, startX: 0, scrollLeft: 0 });
-  const actifs = pastillesFiltresActifs(filtres);
+  const actifs = pastillesFiltresActifs(filtres, mediaType);
 
   const mettreAJourFade = useCallback(() => {
     const el = scrollRef.current;

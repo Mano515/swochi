@@ -7,7 +7,7 @@ import { ICONES_NAV, IconeSoleil, IconeLune, IconeCroix } from "./Icones";
 const ONGLETS_COMPLET = [
   { key: "swipe", label: "Découvrir" },
   { key: "match", label: "Amis"      },
-  { key: "mesfilms", label: "Mes films" },
+  { key: "mesfilms", label: "Mes listes" },
   { key: "profil", label: "Profil"    },
 ];
 
@@ -101,7 +101,7 @@ function MenuBurger({ ouvert, onFermer, onglet, onOnglet, isGuest, onSeConnecter
                   @{username}
                 </p>
                 <p style={{ margin: 0, fontSize: "var(--t-xs)", color: "var(--text-3)" }}>
-                  {totalSwipes} film{totalSwipes > 1 ? "s" : ""} swipé{totalSwipes > 1 ? "s" : ""}
+                  {totalSwipes} titre{totalSwipes > 1 ? "s" : ""} swipé{totalSwipes > 1 ? "s" : ""}
                 </p>
               </div>
             </div>

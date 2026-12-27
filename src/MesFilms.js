@@ -1,12 +1,20 @@
 import { useState } from "react";
-import { IconeRecherche, IconeInfo, IconeCoeur, IconeOeil, IconeCroix, IconeCorbeille, IconeDe } from "./Icones";
+import { IconeRecherche, IconeInfo, IconeCoeur, IconePlay, IconeOeil, IconeCroix, IconeCorbeille, IconeDe } from "./Icones";
+import { cleMedia, typeDe } from "./filtres";
 import FicheFilm from "./FicheFilm";
 import { vibrer } from "./native";
 
 const ONGLETS = [
-  { key: "aVoir",        label: "À voir",  Icone: IconeCoeur, couleur: "var(--green-txt)" },
-  { key: "dejavu",       label: "Déjà vu", Icone: IconeOeil,  couleur: "var(--blue-txt)"  },
-  { key: "pasInteresse", label: "Ignorés", Icone: IconeCroix, couleur: "var(--red-txt)"   },
+  { key: "aVoir",        label: "À voir",   Icone: IconeCoeur, couleur: "var(--green-txt)" },
+  { key: "enCours",      label: "En cours", Icone: IconePlay,  couleur: "var(--amber-txt)" },
+  { key: "dejavu",       label: "Déjà vu",  Icone: IconeOeil,  couleur: "var(--blue-txt)"  },
+  { key: "pasInteresse", label: "Ignorés",  Icone: IconeCroix, couleur: "var(--red-txt)"   },
+];
+
+const FILTRES_MEDIA = [
+  { key: "all",   label: "Tous"   },
+  { key: "movie", label: "Films"  },
+  { key: "tv",    label: "Séries" },
 ];
 
 const TRIS_LISTE = [
@@ -35,8 +43,8 @@ function ActionsFilm({ film, ongletActif, onDeplacer, onSupprimer, onNoter, onFe
       flexDirection: "column",
       gap: "12px",
     }}>
-      {/* Avis rapide sur un film déjà vu */}
-      {ongletActif === "dejavu" && onNoter && (
+      {/* Avis rapide sur un titre déjà vu ou en cours */}
+      {(ongletActif === "dejavu" || ongletActif === "enCours") && onNoter && (
         <div>
           <p style={{ margin: "0 0 8px", fontSize: "var(--t-xs)", fontWeight: "700", color: "var(--text-3)", textTransform: "uppercase", letterSpacing: "0.08em" }}>
             Ton avis
@@ -51,7 +59,7 @@ function ActionsFilm({ film, ongletActif, onDeplacer, onSupprimer, onNoter, onFe
                   aria-pressed={actif}
                   onClick={() => {
                     vibrer("leger");
-                    onNoter(film.id, actif ? null : a.key);
+                    onNoter(cleMedia(film), actif ? null : a.key);
                   }}
                   style={{
                     background: actif ? "var(--accent-doux)" : "var(--surface)",
@@ -82,7 +90,7 @@ function ActionsFilm({ film, ongletActif, onDeplacer, onSupprimer, onNoter, onFe
         <p style={{ margin: "0 0 8px", fontSize: "var(--t-xs)", fontWeight: "700", color: "var(--text-3)", textTransform: "uppercase", letterSpacing: "0.08em" }}>
           Déplacer vers
         </p>
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px" }}>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "6px" }}>
           {ONGLETS.filter(o => o.key !== ongletActif).map(o => (
             <button
               key={o.key}
@@ -92,9 +100,9 @@ function ActionsFilm({ film, ongletActif, onDeplacer, onSupprimer, onNoter, onFe
                 background: "var(--surface)",
                 border: "1px solid var(--border)",
                 color: "var(--text)", borderRadius: "var(--r-sm)",
-                padding: "10px 12px", minHeight: "var(--touch)", fontSize: "var(--t-sm)", fontWeight: "600",
+                padding: "9px 6px", minHeight: "var(--touch)", fontSize: "12px", fontWeight: "600",
                 cursor: "pointer",
-                display: "flex", alignItems: "center", justifyContent: "center", gap: "8px",
+                display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "4px",
               }}
             >
               <span style={{ color: o.couleur, display: "inline-flex" }}><o.Icone taille={17} /></span>
@@ -123,16 +131,20 @@ function ActionsFilm({ film, ongletActif, onDeplacer, onSupprimer, onNoter, onFe
 }
 
 function MesFilms({ listes, onDeplacer, onSupprimer, onNoter, isGuest, retourEnfantRef }) {
-  const [ongletActif, setOngletActif] = useState("aVoir");
-  const [recherche, setRecherche]     = useState("");
-  const [tri, setTri]                 = useState("recents");
-  const [filmDetailId, setFilmDetailId] = useState(null);
-  const [filmTire, setFilmTire]       = useState(null);
+  const [ongletActif, setOngletActif]     = useState("aVoir");
+  const [filtreMedia, setFiltreMedia]     = useState("all");
+  const [recherche, setRecherche]         = useState("");
+  const [tri, setTri]                     = useState("recents");
+  const [filmDetailCle, setFilmDetailCle] = useState(null);
+  const [filmTire, setFilmTire]           = useState(null);
+
+  const listeOnglet = listes[ongletActif] || [];
 
   // Plus récents en premier par défaut (les derniers swipes sont ajoutés en fin de tableau).
-  const filmsFiltres = [...(listes[ongletActif] || [])]
+  const filmsFiltres = [...listeOnglet]
     .reverse()
-    .filter(f => f.title.toLowerCase().includes(recherche.toLowerCase()));
+    .filter(f => filtreMedia === "all" || typeDe(f) === filtreMedia)
+    .filter(f => (f.title || "").toLowerCase().includes(recherche.toLowerCase()));
 
   const films = tri === "note"
     ? [...filmsFiltres].sort((a, b) => (b.vote_average || 0) - (a.vote_average || 0))
@@ -141,14 +153,14 @@ function MesFilms({ listes, onDeplacer, onSupprimer, onNoter, isGuest, retourEnf
       : filmsFiltres;
 
   // On retrouve l'objet à jour dans la liste (pour que le clic sur un avis reflète l'état immédiatement).
-  const filmDetail = filmDetailId
-    ? (listes[ongletActif] || []).find(f => f.id === filmDetailId) || null
+  const filmDetail = filmDetailCle
+    ? listeOnglet.find(f => cleMedia(f) === filmDetailCle) || null
     : null;
 
   function tirerAuSort() {
     if (films.length === 0) return;
     vibrer("leger");
-    const pool = filmTire ? films.filter(f => f.id !== filmTire.id) : films;
+    const pool = filmTire ? films.filter(f => cleMedia(f) !== cleMedia(filmTire)) : films;
     const source = pool.length > 0 ? pool : films;
     setFilmTire(source[Math.floor(Math.random() * source.length)]);
   }
@@ -158,22 +170,22 @@ function MesFilms({ listes, onDeplacer, onSupprimer, onNoter, isGuest, retourEnf
 
       <FicheFilm
         film={filmDetail}
-        onClose={() => setFilmDetailId(null)}
+        onClose={() => setFilmDetailCle(null)}
         retourEnfantRef={retourEnfantRef}
         pied={filmDetail && (
           <ActionsFilm
             film={filmDetail}
             ongletActif={ongletActif}
             onDeplacer={(f, de, vers) => {
-              if (filmTire?.id === f.id) setFilmTire(null);
+              if (filmTire && cleMedia(filmTire) === cleMedia(f)) setFilmTire(null);
               onDeplacer(f, de, vers);
             }}
             onSupprimer={(f, de) => {
-              if (filmTire?.id === f.id) setFilmTire(null);
+              if (filmTire && cleMedia(filmTire) === cleMedia(f)) setFilmTire(null);
               onSupprimer(f, de);
             }}
             onNoter={onNoter}
-            onFermer={() => setFilmDetailId(null)}
+            onFermer={() => setFilmDetailCle(null)}
           />
         )}
       />
@@ -187,20 +199,20 @@ function MesFilms({ listes, onDeplacer, onSupprimer, onNoter, isGuest, retourEnf
           marginBottom: "16px", fontSize: "var(--t-sm)", color: "var(--text-3)",
         }}>
           <IconeInfo taille={17} />
-          <span>Tes films ne sont sauvegardés que pour cette session.</span>
+          <span>Tes listes ne sont sauvegardées que pour cette session.</span>
         </div>
       )}
 
       {/* Segment control */}
       <div
         role="tablist"
-        aria-label="Mes listes de films"
+        aria-label="Mes listes"
         style={{
           display: "flex",
           background: "var(--surface-2)",
           borderRadius: "var(--r-md)",
           padding: "4px",
-          marginBottom: "16px",
+          marginBottom: "12px",
           gap: "2px",
         }}
       >
@@ -218,8 +230,8 @@ function MesFilms({ listes, onDeplacer, onSupprimer, onNoter, isGuest, retourEnf
                 color: actif ? "var(--text)" : "var(--text-2)",
                 border: "none",
                 borderRadius: "var(--r-sm)",
-                padding: "9px 4px",
-                fontSize: "var(--t-xs)",
+                padding: "9px 2px",
+                fontSize: "12px",
                 fontWeight: actif ? "700" : "500",
                 cursor: "pointer",
                 transition: "all 0.18s ease",
@@ -232,12 +244,39 @@ function MesFilms({ listes, onDeplacer, onSupprimer, onNoter, isGuest, retourEnf
               }}
             >
               <span style={{ color: actif ? o.couleur : "var(--text-3)", display: "inline-flex" }}>
-                <o.Icone taille={17} />
+                <o.Icone taille={16} />
               </span>
               <span>{o.label}</span>
-              <span style={{ fontSize: "var(--t-xs)", opacity: 0.9, fontWeight: "400" }}>
-                {listes[o.key].length}
+              <span style={{ fontSize: "11px", opacity: 0.9, fontWeight: "400" }}>
+                {(listes[o.key] || []).length}
               </span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Filtre Tous / Films / Séries */}
+      <div role="group" aria-label="Filtrer par type" style={{ display: "flex", gap: "6px", marginBottom: "14px" }}>
+        {FILTRES_MEDIA.map(m => {
+          const actif = filtreMedia === m.key;
+          return (
+            <button
+              key={m.key}
+              type="button"
+              aria-pressed={actif}
+              onClick={() => { setFiltreMedia(m.key); setFilmTire(null); }}
+              style={{
+                background: actif ? "var(--accent)" : "var(--surface-2)",
+                color: actif ? "#fff" : "var(--text-2)",
+                border: `1px solid ${actif ? "var(--accent)" : "var(--border)"}`,
+                borderRadius: "var(--r-pill)",
+                padding: "6px 14px",
+                fontSize: "var(--t-xs)",
+                fontWeight: actif ? "700" : "600",
+                cursor: "pointer",
+              }}
+            >
+              {m.label}
             </button>
           );
         })}
@@ -268,7 +307,7 @@ function MesFilms({ listes, onDeplacer, onSupprimer, onNoter, isGuest, retourEnf
             }}
           >
             <IconeDe taille={18} />
-            {filmTire ? "Tirer un autre film au sort" : "Ce soir je regarde quoi ?"}
+            {filmTire ? "Tirer un autre choix au sort" : "Ce soir je regarde quoi ?"}
           </button>
 
           {filmTire && (
@@ -282,7 +321,7 @@ function MesFilms({ listes, onDeplacer, onSupprimer, onNoter, isGuest, retourEnf
             }}>
               <button
                 type="button"
-                onClick={() => setFilmDetailId(filmTire.id)}
+                onClick={() => setFilmDetailCle(cleMedia(filmTire))}
                 style={{
                   flex: 1, minWidth: 0, display: "flex", gap: "12px", alignItems: "center",
                   background: "none", border: "none", padding: 0, cursor: "pointer", textAlign: "left",
@@ -295,11 +334,13 @@ function MesFilms({ listes, onDeplacer, onSupprimer, onNoter, isGuest, retourEnf
                     style={{ width: "48px", height: "72px", objectFit: "cover", borderRadius: "var(--r-xs)", flexShrink: 0 }}
                   />
                 ) : (
-                  <div style={{ width: "48px", height: "72px", borderRadius: "var(--r-xs)", background: "var(--surface-3)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>🎬</div>
+                  <div style={{ width: "48px", height: "72px", borderRadius: "var(--r-xs)", background: "var(--surface-3)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+                    {typeDe(filmTire) === "tv" ? "📺" : "🎬"}
+                  </div>
                 )}
                 <div style={{ minWidth: 0 }}>
                   <p style={{ margin: "0 0 2px", fontSize: "11px", fontWeight: "800", color: "var(--amber-txt)", letterSpacing: "0.06em", textTransform: "uppercase" }}>
-                    Tirage du soir
+                    Tirage du soir {typeDe(filmTire) === "tv" ? "· Série" : ""}
                   </p>
                   <p style={{ margin: "0 0 3px", fontSize: "var(--t-md)", fontWeight: "700", color: "var(--text)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                     {filmTire.title}
@@ -349,7 +390,7 @@ function MesFilms({ listes, onDeplacer, onSupprimer, onNoter, isGuest, retourEnf
       </div>
 
       {/* Tri rapide */}
-      {listes[ongletActif].length > 1 && (
+      {listeOnglet.length > 1 && (
         <div role="group" aria-label="Trier la liste" style={{ display: "flex", gap: "6px", marginBottom: "16px", flexWrap: "wrap" }}>
           {TRIS_LISTE.map(t => {
             const actif = tri === t.key;
@@ -380,7 +421,13 @@ function MesFilms({ listes, onDeplacer, onSupprimer, onNoter, isGuest, retourEnf
       {/* Grille d'affiches */}
       {films.length === 0 ? (
         <p style={{ color: "var(--text-3)", textAlign: "center", fontSize: "var(--t-sm)", paddingTop: "24px" }}>
-          {recherche ? "Aucun résultat" : "Aucun film dans cette liste"}
+          {recherche
+            ? "Aucun résultat"
+            : filtreMedia === "tv"
+              ? "Aucune série dans cette liste"
+              : filtreMedia === "movie"
+                ? "Aucun film dans cette liste"
+                : "Aucun titre dans cette liste"}
         </p>
       ) : (
         <div style={{
@@ -388,60 +435,75 @@ function MesFilms({ listes, onDeplacer, onSupprimer, onNoter, isGuest, retourEnf
           gridTemplateColumns: "repeat(auto-fill, minmax(100px, 1fr))",
           gap: "12px",
         }}>
-          {films.map(film => (
-            <button
-              key={film.id}
-              onClick={() => setFilmDetailId(film.id)}
-              aria-label={`Voir les détails de ${film.title}`}
-              style={{
-                background: "none", border: "none", padding: 0,
-                cursor: "pointer", textAlign: "left",
-                display: "flex", flexDirection: "column", gap: "6px",
-              }}
-            >
-              <div style={{ position: "relative", width: "100%" }}>
-                {film.poster_path ? (
-                  <img
-                    src={`https://image.tmdb.org/t/p/w185${film.poster_path}`}
-                    alt={`Affiche de ${film.title}`}
-                    style={{
-                      width: "100%", aspectRatio: "2/3", objectFit: "cover",
-                      borderRadius: "var(--r-sm)", display: "block",
-                      boxShadow: "var(--shadow-md)",
-                      transition: "transform 0.15s ease, box-shadow 0.15s ease",
-                    }}
-                    onMouseEnter={e => { e.currentTarget.style.transform = "scale(1.03)"; e.currentTarget.style.boxShadow = "var(--shadow-lg)"; }}
-                    onMouseLeave={e => { e.currentTarget.style.transform = "scale(1)"; e.currentTarget.style.boxShadow = "var(--shadow-md)"; }}
-                  />
-                ) : (
-                  <div style={{
-                    width: "100%", aspectRatio: "2/3", borderRadius: "var(--r-sm)",
-                    background: "var(--surface-3)", display: "flex", alignItems: "center", justifyContent: "center",
-                    fontSize: "var(--t-2xl)", boxShadow: "var(--shadow-md)",
-                  }}>🎬</div>
-                )}
-                {ongletActif === "dejavu" && film.avis && EMOJI_AVIS[film.avis] && (
-                  <span aria-hidden="true" style={{
-                    position: "absolute", top: "6px", right: "6px",
-                    background: "rgba(15,23,42,0.78)",
-                    backdropFilter: "blur(6px)", WebkitBackdropFilter: "blur(6px)",
-                    borderRadius: "50%", width: "26px", height: "26px",
-                    display: "flex", alignItems: "center", justifyContent: "center",
-                    fontSize: "14px", boxShadow: "0 2px 6px rgba(0,0,0,0.4)",
-                  }}>
-                    {EMOJI_AVIS[film.avis]}
-                  </span>
-                )}
-              </div>
-              <span style={{
-                fontSize: "var(--t-xs)", fontWeight: "500", color: "var(--text-2)",
-                lineHeight: 1.3, display: "-webkit-box",
-                WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden",
-              }}>
-                {film.title}
-              </span>
-            </button>
-          ))}
+          {films.map(film => {
+            const estSerie = typeDe(film) === "tv";
+            return (
+              <button
+                key={cleMedia(film)}
+                onClick={() => setFilmDetailCle(cleMedia(film))}
+                aria-label={`Voir les détails de ${film.title}`}
+                style={{
+                  background: "none", border: "none", padding: 0,
+                  cursor: "pointer", textAlign: "left",
+                  display: "flex", flexDirection: "column", gap: "6px",
+                }}
+              >
+                <div style={{ position: "relative", width: "100%" }}>
+                  {film.poster_path ? (
+                    <img
+                      src={`https://image.tmdb.org/t/p/w185${film.poster_path}`}
+                      alt={`Affiche de ${film.title}`}
+                      style={{
+                        width: "100%", aspectRatio: "2/3", objectFit: "cover",
+                        borderRadius: "var(--r-sm)", display: "block",
+                        boxShadow: "var(--shadow-md)",
+                        transition: "transform 0.15s ease, box-shadow 0.15s ease",
+                      }}
+                      onMouseEnter={e => { e.currentTarget.style.transform = "scale(1.03)"; e.currentTarget.style.boxShadow = "var(--shadow-lg)"; }}
+                      onMouseLeave={e => { e.currentTarget.style.transform = "scale(1)"; e.currentTarget.style.boxShadow = "var(--shadow-md)"; }}
+                    />
+                  ) : (
+                    <div style={{
+                      width: "100%", aspectRatio: "2/3", borderRadius: "var(--r-sm)",
+                      background: "var(--surface-3)", display: "flex", alignItems: "center", justifyContent: "center",
+                      fontSize: "var(--t-2xl)", boxShadow: "var(--shadow-md)",
+                    }}>{estSerie ? "📺" : "🎬"}</div>
+                  )}
+                  {estSerie && filtreMedia === "all" && (
+                    <span aria-hidden="true" style={{
+                      position: "absolute", bottom: "6px", left: "6px",
+                      background: "rgba(15,23,42,0.80)",
+                      backdropFilter: "blur(6px)", WebkitBackdropFilter: "blur(6px)",
+                      color: "#fff", fontSize: "10px", fontWeight: "800",
+                      letterSpacing: "0.05em", textTransform: "uppercase",
+                      borderRadius: "6px", padding: "2px 6px",
+                    }}>
+                      Série
+                    </span>
+                  )}
+                  {(ongletActif === "dejavu" || ongletActif === "enCours") && film.avis && EMOJI_AVIS[film.avis] && (
+                    <span aria-hidden="true" style={{
+                      position: "absolute", top: "6px", right: "6px",
+                      background: "rgba(15,23,42,0.78)",
+                      backdropFilter: "blur(6px)", WebkitBackdropFilter: "blur(6px)",
+                      borderRadius: "50%", width: "26px", height: "26px",
+                      display: "flex", alignItems: "center", justifyContent: "center",
+                      fontSize: "14px", boxShadow: "0 2px 6px rgba(0,0,0,0.4)",
+                    }}>
+                      {EMOJI_AVIS[film.avis]}
+                    </span>
+                  )}
+                </div>
+                <span style={{
+                  fontSize: "var(--t-xs)", fontWeight: "500", color: "var(--text-2)",
+                  lineHeight: 1.3, display: "-webkit-box",
+                  WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden",
+                }}>
+                  {film.title}
+                </span>
+              </button>
+            );
+          })}
         </div>
       )}
     </div>
