@@ -48,17 +48,27 @@ function lireStockageJson(cle, defaut) {
   }
 }
 
-// Ne stocke que les champs utiles à MesFilms, Match et Profil pour éviter
-// d'approcher la limite de 1 Mo d'un document Firestore.
-function compacterFilm(f) {
-  return {
+// Ne stocke que les champs utiles à MesFilms, Match et Profil (sans synopsis :
+// MesFilms le charge à la demande) pour rester largement sous la limite 1 Mo Firestore.
+function compacterFilm(f, avecGenres = true) {
+  const out = {
     id: f.id,
-    title: f.title,
+    title: f.title || "",
     poster_path: f.poster_path || null,
-    release_date: f.release_date || "",
-    vote_average: f.vote_average || 0,
-    overview: f.overview || "",
-    genre_ids: Array.isArray(f.genre_ids) ? f.genre_ids : [],
+    release_date: (f.release_date || "").slice(0, 4),
+    vote_average: f.vote_average ? Math.round(f.vote_average * 10) / 10 : 0,
+  };
+  if (avecGenres && Array.isArray(f.genre_ids) && f.genre_ids.length) {
+    out.genre_ids = f.genre_ids;
+  }
+  return out;
+}
+
+function compacterListes(l) {
+  return {
+    aVoir:        (l?.aVoir || []).map(f => compacterFilm(f, true)),
+    dejavu:       (l?.dejavu || []).map(f => compacterFilm(f, true)),
+    pasInteresse: (l?.pasInteresse || []).map(f => compacterFilm(f, false)),
   };
 }
 
@@ -83,7 +93,7 @@ function fusionnerListes(base, invite) {
     for (const f of invite[cle] || []) {
       if (!f || deja.has(f.id)) continue;
       deja.add(f.id);
-      resultat[cle].push(compacterFilm(f));
+      resultat[cle].push(compacterFilm(f, cle !== "pasInteresse"));
       modifie = true;
     }
   }
@@ -400,10 +410,10 @@ function App() {
   async function saveListes(newListes) {
     if (!user || isGuest) return;
     try {
-      await updateDoc(doc(db, "users", user.uid), { listes: newListes });
+      await updateDoc(doc(db, "users", user.uid), { listes: compacterListes(newListes) });
     } catch (e) {
       console.error("Erreur sauvegarde:", e);
-      afficherToast("Sauvegarde échouée — vérifiez votre connexion.");
+      afficherToast("Sauvegarde échouée, vérifiez votre connexion.");
     }
   }
 
@@ -461,7 +471,7 @@ function App() {
   function handleSwipe(direction) {
     const film = films[index];
     if (!film) return;
-    const filmCompact = compacterFilm(film);
+    const filmCompact = compacterFilm(film, direction !== "left");
 
     // Mettre à jour la liste correspondante
     const newListes = { ...listes };
@@ -512,7 +522,7 @@ function App() {
     const newListes = {
       ...listes,
       [de]:   listes[de].filter(f => f.id !== film.id),
-      [vers]: [...listes[vers], compacterFilm(film)],
+      [vers]: [...listes[vers], compacterFilm(film, vers !== "pasInteresse")],
     };
     setListes(newListes);
     sauvegarderListes(newListes, dejaSwiped);
@@ -531,7 +541,7 @@ function App() {
   function ajouterFilmDansListe(film, liste) {
     if (dejaSwiped.includes(film.id)) return;
     const newSwiped = [...dejaSwiped, film.id];
-    const newListes = { ...listes, [liste]: [...listes[liste], compacterFilm(film)] };
+    const newListes = { ...listes, [liste]: [...listes[liste], compacterFilm(film, liste !== "pasInteresse")] };
     setListes(newListes);
     setDejaSwiped(newSwiped);
     sauvegarderListes(newListes, newSwiped);

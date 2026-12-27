@@ -10,7 +10,22 @@ const ONGLETS = [
   { key: "pasInteresse", label: "Ignorés",  Icone: IconeCroix },
 ];
 
+const TMDB_KEY = process.env.REACT_APP_TMDB_KEY;
+
 function FilmDetail({ film, ongletActif, onDeplacer, onSupprimer, onFermer }) {
+  const [synopsis, setSynopsis] = useState(film.overview || "");
+
+  useEffect(() => {
+    setSynopsis(film.overview || "");
+    if (film.overview || !TMDB_KEY) return undefined;
+    const ctrl = new AbortController();
+    fetch(`https://api.themoviedb.org/3/movie/${film.id}?api_key=${TMDB_KEY}&language=fr-FR`, { signal: ctrl.signal })
+      .then(r => (r.ok ? r.json() : null))
+      .then(d => { if (d?.overview) setSynopsis(d.overview); })
+      .catch(() => {});
+    return () => ctrl.abort();
+  }, [film.id, film.overview]);
+
   return (
     <div
       onClick={e => { if (e.target === e.currentTarget) onFermer(); }}
@@ -66,9 +81,9 @@ function FilmDetail({ film, ongletActif, onDeplacer, onSupprimer, onFermer }) {
           </div>
         </div>
 
-        {film.overview && (
+        {synopsis && (
           <p style={{ margin: "0 0 24px", fontSize: "var(--t-sm)", color: "var(--text-2)", lineHeight: 1.6 }}>
-            {film.overview}
+            {synopsis}
           </p>
         )}
 
