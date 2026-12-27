@@ -207,7 +207,7 @@ function PanneauFiltres({ filtres, genres, onAppliquer, onFermer }) {
 
           <Section
             titre="Plateformes"
-            aide="Uniquement les films inclus dans l'abonnement — pas la location ni l'achat à l'acte."
+            aide="Uniquement les films inclus dans l'abonnement, pas la location ni l'achat à l'acte."
             compte={brouillon.plateformes.length}
           >
             <div className="pastilles">

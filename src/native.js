@@ -18,22 +18,28 @@ export const estNatif = Capacitor.isNativePlatform();
 // Couleurs des barres système — alignées sur --bg dans index.css
 const COULEUR_BARRE = { dark: "#15181d", light: "#f2f2f7" };
 
+let dernierTheme = "dark";
+
 /** Aligne la barre de statut (fond + icônes) sur le thème courant. */
 export async function synchroniserBarreStatut(theme) {
+  dernierTheme = theme || dernierTheme;
   if (!estNatif) return;
   try {
     // Style.Light = icônes sombres (fond clair), Style.Dark = icônes claires.
-    await StatusBar.setStyle({ style: theme === "light" ? Style.Light : Style.Dark });
-    await StatusBar.setBackgroundColor({ color: COULEUR_BARRE[theme] || COULEUR_BARRE.dark });
+    await StatusBar.setStyle({ style: dernierTheme === "light" ? Style.Light : Style.Dark });
+    await StatusBar.setBackgroundColor({ color: COULEUR_BARRE[dernierTheme] || COULEUR_BARRE.dark });
   } catch {
-    // Barre indisponible (vieux Android, mode immersif) — sans gravité.
+    // Barre indisponible (vieux Android, mode immersif) : sans gravité.
   }
 }
 
-/** Masque le splash natif. Appelé une fois React monté, pour éviter le flash blanc. */
+/** Masque le splash natif puis réapplique le style de barre de statut :
+    sur Android 15 / One UI, la fermeture du splash réinitialise le style
+    de la barre sur la valeur de capacitor.config.json ("DARK"). */
 export async function masquerSplash() {
   if (!estNatif) return;
   try { await SplashScreen.hide(); } catch { /* déjà masqué */ }
+  await synchroniserBarreStatut(dernierTheme);
 }
 
 /**
@@ -51,17 +57,25 @@ export function useBoutonRetour(resoudre) {
   useEffect(() => {
     if (!estNatif) return undefined;
 
-    let listener;
+    let listenerRetour;
+    let listenerReprise;
     let monte = true;
 
     AppNatif.addListener("backButton", () => {
       if (!handlerRef.current?.()) AppNatif.exitApp();
     }).then(l => {
-      listener = l;
+      listenerRetour = l;
       if (!monte) l.remove();   // démonté avant la résolution
     });
 
-    return () => { monte = false; listener?.remove(); };
+    AppNatif.addListener("resume", () => {
+      synchroniserBarreStatut(dernierTheme);
+    }).then(l => {
+      listenerReprise = l;
+      if (!monte) l.remove();
+    });
+
+    return () => { monte = false; listenerRetour?.remove(); listenerReprise?.remove(); };
   }, []);
 }
 

@@ -270,6 +270,8 @@ input, button, select, textarea { font-size: var(--t-md); font-family: inherit; 
 
 /* ── Mobile ── */
 @media (max-width: 768px) {
+  #root { scrollbar-width: none; }
+  #root::-webkit-scrollbar { display: none; }
   .desktop-wrapper { display: contents; }
   .top-section {
     position: sticky; top: 0; z-index: 10; width: 100%;
