@@ -850,18 +850,18 @@ function App() {
 
                 {/* Boutons d'action sous la carte */}
                 {filmActuel && (
-                  <div className="swipe-actions-mobile" style={{ zIndex: 1, marginTop: "18px", width: "100%", display: "flex", justifyContent: "center" }}>
+                  <div className="swipe-actions-mobile" style={{ zIndex: 1, marginTop: "20px", width: "100%" }}>
                     <div className="actions-row">
                       <BoutonFiltres nb={nbFiltresActifs(filtres)} onClick={() => setFiltresOuverts(true)} />
-                      <button onClick={() => declencher("left")}  aria-label="Passer"  className="action-btn action-btn--pass"><IconeCroix taille={24} /></button>
-                      <button onClick={() => declencher("up")}    aria-label="Déjà vu" className="action-btn action-btn--seen"><IconeOeil taille={21} /></button>
-                      <button onClick={() => declencher("right")} aria-label="À voir"  className="action-btn action-btn--like"><IconeCoeur taille={28} /></button>
+                      <button onClick={() => declencher("left")}  aria-label="Passer"  className="action-btn action-btn--pass"><IconeCroix taille={25} /></button>
+                      <button onClick={() => declencher("up")}    aria-label="Déjà vu" className="action-btn action-btn--seen"><IconeOeil taille={25} /></button>
+                      <button onClick={() => declencher("right")} aria-label="À voir"  className="action-btn action-btn--like"><IconeCoeur taille={26} /></button>
                       <button
                         onClick={() => { vibrer("leger"); handleRetour(); }}
                         disabled={historique.length === 0}
                         aria-label="Annuler le dernier swipe"
                         className="action-btn action-btn--undo"
-                      ><IconeRetour taille={19} /></button>
+                      ><IconeRetour taille={20} /></button>
                     </div>
                   </div>
                 )}
