@@ -1,7 +1,8 @@
 import { useState, useRef, useEffect, forwardRef, useImperativeHandle } from "react";
 import { motion, useMotionValue, useTransform, animate } from "framer-motion";
 import { vibrerSucces } from "./native";
-import { typeDe } from "./filtres";
+import { cleMedia, typeDe } from "./filtres";
+import { chargerImagesMedia, imagesInitiales, lireImagesCache } from "./mediaImages";
 import FicheFilm from "./FicheFilm";
 
 /* ── MovieCard ──────────────────────────────────────────── */
@@ -24,17 +25,64 @@ const MovieCard = forwardRef(function MovieCard({ film, onSwipe, isTop, retourEn
   );
 
   const [showDetails, setShowDetails] = useState(false);
+  const [images, setImages]           = useState(() => lireImagesCache(film) || imagesInitiales(film));
+  const [photoIndex, setPhotoIndex]   = useState(0);
 
   // Les boutons d'action déclenchent la même animation que le geste.
   useImperativeHandle(ref, () => ({ flyOut }));
 
-  const cardRef  = useRef(null);
-  const enVolRef = useRef(false);
-  const timerRef = useRef(null);
+  const cardRef     = useRef(null);
+  const enVolRef    = useRef(false);
+  const timerRef    = useRef(null);
+  const tapStartRef = useRef(null);
 
   useEffect(() => () => {
     if (timerRef.current) clearTimeout(timerRef.current);
   }, []);
+
+  // Charge les scènes TMDB de la carte du dessus pour le tap gauche/droite.
+  const mediaCle = cleMedia(film);
+  useEffect(() => {
+    if (!isTop) return undefined;
+    let annule = false;
+    setPhotoIndex(0);
+    const cache = lireImagesCache(film);
+    if (cache) {
+      setImages(cache);
+      return undefined;
+    }
+    setImages(imagesInitiales(film));
+    chargerImagesMedia(film).then(liste => {
+      if (!annule && liste.length > 0) setImages(liste);
+    });
+    return () => { annule = true; };
+  }, [mediaCle, isTop]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  function handlePointerDown(e) {
+    if (showDetails || enVolRef.current) return;
+    tapStartRef.current = { x: e.clientX, y: e.clientY, t: Date.now() };
+  }
+
+  function handlePointerUp(e) {
+    const debut = tapStartRef.current;
+    tapStartRef.current = null;
+    if (!debut || showDetails || enVolRef.current || images.length <= 1) return;
+    // Le bandeau bas ouvre la fiche détaillée, pas le changement de photo.
+    if (e.target?.closest?.("[data-card-footer]")) return;
+    const dx = Math.abs(e.clientX - debut.x);
+    const dy = Math.abs(e.clientY - debut.y);
+    const dt = Date.now() - debut.t;
+    if (dx > 10 || dy > 10 || dt > 350) return;
+
+    const rect = cardRef.current?.getBoundingClientRect();
+    if (!rect || rect.width <= 0) return;
+    const ratio = (e.clientX - rect.left) / rect.width;
+    if (ratio < 0.38) {
+      setPhotoIndex(i => (i > 0 ? i - 1 : images.length - 1));
+    } else {
+      setPhotoIndex(i => (i + 1) % images.length);
+    }
+  }
 
   function handleDragEnd(_, info) {
     if (showDetails || enVolRef.current) return;
@@ -94,6 +142,10 @@ const MovieCard = forwardRef(function MovieCard({ film, onSwipe, isTop, retourEn
 
   const estSerie = typeDe(film) === "tv";
   const panneauId = `details-${typeDe(film)}-${film.id}`;
+  const imageActuelle = images[photoIndex] || images[0] || {
+    url: `https://image.tmdb.org/t/p/w780${film.poster_path}`,
+    type: "poster",
+  };
 
   const tampon = {
     position: "absolute",
@@ -133,13 +185,43 @@ const MovieCard = forwardRef(function MovieCard({ film, onSwipe, isTop, retourEn
       dragConstraints={{ left: 0, right: 0, top: 0, bottom: 0 }}
       dragElastic={1}
       onDragEnd={handleDragEnd}
+      onPointerDown={handlePointerDown}
+      onPointerUp={handlePointerUp}
       whileTap={{ cursor: showDetails ? "default" : "grabbing" }}
     >
       <img
-        src={`https://image.tmdb.org/t/p/w780${film.poster_path}`}
+        src={imageActuelle.url}
         alt={estSerie ? `Affiche de la série : ${film.title}` : `Affiche du film : ${film.title}`}
-        style={{ width: "100%", height: "100%", display: "block", objectFit: "cover", pointerEvents: "none" }}
+        style={{ width: "100%", height: "100%", display: "block", objectFit: "cover", objectPosition: "center", pointerEvents: "none" }}
       />
+
+      {/* Indicateur de photos façon stories/apps de rencontre en haut de la carte */}
+      {images.length > 1 && (
+        <div
+          aria-hidden="true"
+          style={{
+            position: "absolute", top: 0, left: 0, right: 0, zIndex: 3,
+            padding: "10px 12px 24px",
+            background: "linear-gradient(rgba(0,0,0,0.42), transparent)",
+            display: "flex", gap: "4px",
+            pointerEvents: "none",
+          }}
+        >
+          {images.map((im, i) => (
+            <span
+              key={im.path || i}
+              style={{
+                flex: 1,
+                height: "3.5px",
+                borderRadius: "99px",
+                background: i === photoIndex ? "#ffffff" : "rgba(255,255,255,0.36)",
+                boxShadow: i === photoIndex ? "0 1px 4px rgba(0,0,0,0.45)" : "none",
+                transition: "background 0.16s ease",
+              }}
+            />
+          ))}
+        </div>
+      )}
 
       <motion.div aria-hidden="true" style={{
         position: "absolute", inset: 0, background: "#000",
@@ -169,6 +251,7 @@ const MovieCard = forwardRef(function MovieCard({ film, onSwipe, isTop, retourEn
 
       {/* Bandeau bas */}
       <div
+        data-card-footer="true"
         role="button"
         tabIndex={-1}
         aria-label={`Voir les détails de ${film.title}`}

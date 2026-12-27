@@ -2,6 +2,8 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import App from './App';
 import MesFilms from './MesFilms';
 import GenreScroll from './GenreScroll';
+import MovieCard from './MovieCard';
+import { construireGalerie } from './mediaImages';
 import {
   FILTRES_DEFAUT,
   cleMedia,
@@ -242,4 +244,49 @@ test('lireFiltres retombe sur les valeurs par défaut si le JSON est corrompu', 
   localStorage.setItem('swochi_filtres', '{invalide');
   expect(lireFiltres()).toEqual(FILTRES_DEFAUT);
   localStorage.removeItem('swochi_filtres');
+});
+
+test('construireGalerie priorise les scènes sans texte, déduplique et plafonne à 5 images', () => {
+  const film = { id: 550, poster_path: '/p0.jpg', backdrop_path: '/b0.jpg' };
+  const galerie = construireGalerie(film, {
+    backdrops: [
+      { file_path: '/b_texte.jpg', iso_639_1: 'en', vote_count: 100 },
+      { file_path: '/b0.jpg', iso_639_1: null, vote_count: 50 },
+      { file_path: '/b1.jpg', iso_639_1: null, vote_count: 40 },
+      { file_path: '/b2.jpg', iso_639_1: null, vote_count: 80 },
+      { file_path: '/b3.jpg', iso_639_1: null, vote_count: 10 },
+      { file_path: '/b4.jpg', iso_639_1: null, vote_count: 5 },
+    ],
+    posters: [],
+  });
+  expect(galerie).toHaveLength(5);
+  expect(galerie.map(g => g.path)).toEqual(['/p0.jpg', '/b0.jpg', '/b2.jpg', '/b1.jpg', '/b3.jpg']);
+});
+
+test('MovieCard permet de naviguer dans la galerie au tap droite et gauche', () => {
+  const film = {
+    id: 999,
+    title: 'Matrix',
+    poster_path: '/matrix_poster.jpg',
+    backdrop_path: '/matrix_scene.jpg',
+    release_date: '1999',
+    vote_average: 8.7,
+  };
+  render(<MovieCard film={film} onSwipe={() => {}} isTop={true} />);
+
+  const carte = screen.getByRole('article', { name: /matrix/i });
+  carte.getBoundingClientRect = () => ({ left: 0, width: 300, top: 0, height: 450, right: 300, bottom: 450 });
+
+  const img = screen.getByAltText(/affiche du film : matrix/i);
+  expect(img).toHaveAttribute('src', 'https://image.tmdb.org/t/p/w780/matrix_poster.jpg');
+
+  // Tap sur le côté droit : passe à la photo de scène
+  fireEvent.pointerDown(carte, { clientX: 240, clientY: 200 });
+  fireEvent.pointerUp(carte, { clientX: 240, clientY: 200 });
+  expect(img).toHaveAttribute('src', 'https://image.tmdb.org/t/p/w780/matrix_scene.jpg');
+
+  // Tap sur le côté gauche : revient à l'affiche
+  fireEvent.pointerDown(carte, { clientX: 40, clientY: 200 });
+  fireEvent.pointerUp(carte, { clientX: 40, clientY: 200 });
+  expect(img).toHaveAttribute('src', 'https://image.tmdb.org/t/p/w780/matrix_poster.jpg');
 });

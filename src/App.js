@@ -22,6 +22,7 @@ import {
   FILTRES_DEFAUT, aDesPrix, aucunFiltre, chargerPrimes, cleMedia, ecrireFiltres,
   lireFiltres, memesFiltres, nbFiltresActifs, normaliserMedia, typeDe, urlDiscover,
 } from "./filtres";
+import { prechargerImagesMedia } from "./mediaImages";
 
 // ─── Constantes ──────────────────────────────────────────────────────────────
 
@@ -204,13 +205,22 @@ function App() {
   const [avisRapide, setAvisRapide]       = useState(null);   // { id, title } affiché 5 s après un swipe « Déjà vu »
 
   // Refs (pas de re-render nécessaire)
-  const fetchIdRef       = useRef(0);   // annule les fetchs obsolètes
-  const swipesInvite     = useRef(0);   // compte les swipes en mode invité
+  const fetchIdRef       = useRef(0);        // annule les fetchs obsolètes
+  const swipesInvite     = useRef(0);        // compte les swipes en mode invité
   const toastTimer       = useRef(null);
   const avisTimer        = useRef(null);
-  const carteRef         = useRef(null);   // pilote l'animation de la carte du dessus
-  const retourEnfantRef  = useRef(null);   // ferme un sous-panneau ouvert (fiche film, sous-vue amis)
-  const listesInviteRef  = useRef(null);   // conserve les swipes invité le temps de choisir un pseudo
+  const carteRef         = useRef(null);     // pilote l'animation de la carte du dessus
+  const retourEnfantRef  = useRef(null);     // ferme un sous-panneau ouvert (fiche film, sous-vue amis)
+  const listesInviteRef  = useRef(null);     // conserve les swipes invité le temps de choisir un pseudo
+  const dejaSwipedRef    = useRef(new Set()); // source de vérité synchrone anti-doublons
+  const loadingFilmsRef  = useRef(false);     // évite les préchargements concurrents
+  const saveEnCoursRef   = useRef(false);     // sérialise les sauvegardes Firestore
+  const saveEnAttenteRef = useRef(null);
+
+  function majDejaSwiped(listeCles) {
+    dejaSwipedRef.current = new Set(listeCles);
+    setDejaSwiped(listeCles);
+  }
 
   // ── Utilitaires ─────────────────────────────────────────────────────────────
 
@@ -220,15 +230,15 @@ function App() {
     toastTimer.current = setTimeout(() => setToast(null), 4000);
   }
 
-  // Précharge les affiches suivantes. Sans ça, chaque nouvelle carte affiche
-  // un rectangle vide le temps du téléchargement — c'est ce qui donnait
-  // l'impression que l'app "rame" alors qu'elle attend simplement le réseau.
+  // Précharge les affiches suivantes + les photos de scènes des 2 prochaines cartes
+  // pour un changement d'image instantané au tap gauche/droite.
   useEffect(() => {
     for (let i = index; i < Math.min(index + 4, films.length); i++) {
-      const affiche = films[i]?.poster_path;
-      if (!affiche) continue;
+      const item = films[i];
+      if (!item?.poster_path) continue;
       const img = new Image();
-      img.src = `https://image.tmdb.org/t/p/w780${affiche}`;
+      img.src = `https://image.tmdb.org/t/p/w780${item.poster_path}`;
+      if (i < index + 2) prechargerImagesMedia(item);
     }
   }, [films, index]);
 
@@ -272,11 +282,11 @@ function App() {
         setLoadingUserData(true);
         setMenuOuvert(false);
       } else {
-        // Déconnexion → repasser en mode invité
+        // Déconnexion : repasser en mode invité
         setIsGuest(true);
         setUsername(null);
         setListes(LISTES_VIDES);
-        setDejaSwiped([]);
+        majDejaSwiped([]);
         setFilms([]);
         setFilmsCherches(false);
         setIndex(0);
@@ -330,7 +340,7 @@ function App() {
           // dès la validation du pseudo dans handleChoisirUsername.
           listesInviteRef.current = guestListes;
           setListes(listesBase);
-          setDejaSwiped([]);
+          majDejaSwiped([]);
           setUsername("");
           setLoadingUserData(false);
           return;
@@ -349,7 +359,7 @@ function App() {
         const idsDejaSwiped = clesSwipesDe(listesFusionnees);
 
         setListes(listesFusionnees);
-        setDejaSwiped(idsDejaSwiped);
+        majDejaSwiped(idsDejaSwiped);
         setUsername(snap.data().username);
 
         const pageRestauree = parseInt(localStorage.getItem(clePage(mediaActif)) || "1", 10);
@@ -372,7 +382,7 @@ function App() {
     const savedSwiped = migrerSwipes(lireStockageJson("swochi_guest_swiped", []));
 
     setListes(savedListes);
-    setDejaSwiped(savedSwiped);
+    majDejaSwiped(savedSwiped);
     setIndex(0);
     setFilms([]);
     setHistorique([]);
@@ -406,18 +416,24 @@ function App() {
     const mediaType = mediaTypeParam ?? mediaActif;
     fetchIdRef.current += 1;
     const monId = fetchIdRef.current;
+    loadingFilmsRef.current = true;
     setLoadingFilms(true);
 
     try {
-      const nouveaux   = [];
-      const vus        = new Set(swipes);   // déjà swipés + déjà retenus ici
+      const nouveaux = [];
+      // Exclut : les swipes connus, la ref synchrone, ET les cartes déjà présentes dans la pile.
+      const vus = new Set([
+        ...swipes,
+        ...dejaSwipedRef.current,
+        ...filmsExistants.map(cleMedia),
+      ]);
       let pageCourante = pageDebut;
 
       // Retient un titre s'il a une affiche et n'a pas déjà été vu ou collecté.
       const retenir = item => {
         if (!item || !item.poster_path) return;
         const c = cleMedia(item);
-        if (vus.has(c)) return;
+        if (vus.has(c) || dejaSwipedRef.current.has(c)) return;
         vus.add(c);
         nouveaux.push(item);
       };
@@ -425,7 +441,7 @@ function App() {
       if (aDesPrix(f, mediaType)) {
         let epuise = false, tentatives = 0;
         while (nouveaux.length < 6 && !epuise && tentatives < 8) {
-          const lot = await chargerPrimes(f, pageCourante, TMDB_KEY, swipes);
+          const lot = await chargerPrimes(f, pageCourante, TMDB_KEY, Array.from(vus));
           if (monId !== fetchIdRef.current) return;
           lot.films.forEach(x => retenir(normaliserMedia(x, "movie")));
           epuise   = lot.epuise;
@@ -433,9 +449,9 @@ function App() {
           tentatives   += 1;
         }
       } else {
-        // Étape 1 : recommandations personnalisées (uniquement sans filtre)
+        // Étape 1 : recommandations personnalisées (au chargement d'une nouvelle pile sans filtre)
         const graines = filmsAimesParam ?? grainesReco(listes, mediaType);
-        if (graines.length >= 2 && aucunFiltre(f, mediaType)) {
+        if (filmsExistants.length === 0 && graines.length >= 2 && aucunFiltre(f, mediaType)) {
           const resultats = await Promise.all(graines.map(x => fetchRecommandations(x)));
           if (monId !== fetchIdRef.current) return;
 
@@ -456,7 +472,22 @@ function App() {
         }
       }
 
-      setFilms([...filmsExistants, ...nouveaux]);
+      if (monId !== fetchIdRef.current) return;
+
+      if (filmsExistants.length === 0) {
+        setFilms(nouveaux.filter(item => !dejaSwipedRef.current.has(cleMedia(item))));
+      } else {
+        setFilms(prev => {
+          const presents = new Set(prev.map(cleMedia));
+          const ajouts = nouveaux.filter(item => {
+            const c = cleMedia(item);
+            if (presents.has(c) || dejaSwipedRef.current.has(c)) return false;
+            presents.add(c);
+            return true;
+          });
+          return ajouts.length ? [...prev, ...ajouts] : prev;
+        });
+      }
       setPage(pageCourante);
       setFilmsCherches(true);
       localStorage.setItem(clePage(mediaType), String(pageCourante));
@@ -464,19 +495,31 @@ function App() {
       console.error("Erreur chargement catalogue:", e);
       afficherToast("Impossible de charger le catalogue. Vérifiez votre connexion.");
     } finally {
-      if (monId === fetchIdRef.current) setLoadingFilms(false);
+      if (monId === fetchIdRef.current) {
+        loadingFilmsRef.current = false;
+        setLoadingFilms(false);
+      }
     }
   }
 
-  // ── Sauvegarde Firestore ─────────────────────────────────────────────────────
+  // ── Sauvegarde Firestore sérialisée (évite qu'un swipe ancien écrase un swipe récent) ──
 
   async function saveListes(newListes) {
     if (!user || isGuest) return;
+    saveEnAttenteRef.current = newListes;
+    if (saveEnCoursRef.current) return;
+    saveEnCoursRef.current = true;
     try {
-      await updateDoc(doc(db, "users", user.uid), { listes: compacterListes(newListes) });
+      while (saveEnAttenteRef.current) {
+        const aEcrire = saveEnAttenteRef.current;
+        saveEnAttenteRef.current = null;
+        await updateDoc(doc(db, "users", user.uid), { listes: compacterListes(aEcrire) });
+      }
     } catch (e) {
       console.error("Erreur sauvegarde:", e);
       afficherToast("Sauvegarde échouée, vérifiez votre connexion.");
+    } finally {
+      saveEnCoursRef.current = false;
     }
   }
 
@@ -516,7 +559,7 @@ function App() {
       listesInviteRef.current = null;
       const idsInit = clesSwipesDe(listesInitiales);
       setListes(listesInitiales);
-      setDejaSwiped(idsInit);
+      majDejaSwiped(idsInit);
       setUsername(pseudo);
       chargerFilms(1, idsInit, [], filtres, grainesReco(listesInitiales, mediaActif), mediaActif);
       if (!localStorage.getItem("swochi_onboarded")) setShowOnboarding(true);
@@ -541,7 +584,7 @@ function App() {
 
     const newSwiped = [...dejaSwiped, cm];
     setListes(newListes);
-    setDejaSwiped(newSwiped);
+    majDejaSwiped(newSwiped);
     setIndex(i => i + 1);
     setHistorique(h => [...h, { film: filmCompact, direction }]);
     sauvegarderListes(newListes, newSwiped);
@@ -563,7 +606,7 @@ function App() {
 
     // Charger plus de titres en avance quand il en reste peu
     const nextIndex = index + 1;
-    if (nextIndex >= films.length - 15 && !loadingFilms) {
+    if (nextIndex >= films.length - 15 && !loadingFilmsRef.current) {
       chargerFilms(page, newSwiped, [...films], filtres, grainesReco(newListes, mediaActif), mediaActif);
     }
   }
@@ -599,7 +642,7 @@ function App() {
 
     const newSwiped = dejaSwiped.filter(c => c !== cm);
     setListes(newListes);
-    setDejaSwiped(newSwiped);
+    majDejaSwiped(newSwiped);
     setIndex(i => i - 1);
     setHistorique(h => h.slice(0, -1));
     sauvegarderListes(newListes, newSwiped);
@@ -623,18 +666,19 @@ function App() {
     const newListes = { ...listes, [de]: listes[de].filter(f => cleMedia(f) !== cm) };
     const newSwiped = dejaSwiped.filter(c => c !== cm);
     setListes(newListes);
-    setDejaSwiped(newSwiped);
+    majDejaSwiped(newSwiped);
     sauvegarderListes(newListes, newSwiped);
   }
 
-  // Ajoute un titre depuis la recherche (sans swipe)
+  // Ajoute un titre depuis la recherche (sans swipe) et le retire de la pile courante
   function ajouterFilmDansListe(film, liste) {
     const cm = cleMedia(film);
-    if (dejaSwiped.includes(cm)) return;
+    if (dejaSwipedRef.current.has(cm)) return;
     const newSwiped = [...dejaSwiped, cm];
     const newListes = { ...listes, [liste]: [...listes[liste], compacterFilm(film, liste !== "pasInteresse")] };
     setListes(newListes);
-    setDejaSwiped(newSwiped);
+    majDejaSwiped(newSwiped);
+    setFilms(prev => prev.filter((f, i) => i < index || cleMedia(f) !== cm));
     sauvegarderListes(newListes, newSwiped);
   }
 

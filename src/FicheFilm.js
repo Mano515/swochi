@@ -8,7 +8,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { AnimatePresence, animate, motion, useMotionValue } from "framer-motion";
+import { AnimatePresence, animate, motion, useMotionValue, useTransform } from "framer-motion";
 import { IconeCroix } from "./Icones";
 import { cleMedia, typeDe } from "./filtres";
 
@@ -147,7 +147,10 @@ function FicheFilm({ film, onClose, retourEnfantRef, pied = null, zIndex = 1200 
   const [details, setDetails] = useState(() => (cle ? cacheDetails.get(cle) || null : null));
   const [loading, setLoading] = useState(false);
   const closeRef = useRef(null);
+  const sheetRef = useRef(null);
+  const corpsRef = useRef(null);
   const sheetY = useMotionValue(0);
+  const fondOpacity = useTransform(sheetY, [0, 360], [1, 0]);
 
   // Fermeture par bouton retour Android et touche Échap
   useEffect(() => {
@@ -162,15 +165,96 @@ function FicheFilm({ film, onClose, retourEnfantRef, pied = null, zIndex = 1200 
     };
   }, [film, onClose, retourEnfantRef]);
 
-  // Animation d'ouverture + focus clavier uniquement sur ordinateur
+  // Animation d'ouverture GPU pure + focus clavier uniquement sur ordinateur
   useEffect(() => {
     if (!film) return;
-    sheetY.set(600);
-    animate(sheetY, 0, { type: "spring", damping: 32, stiffness: 300 });
+    const depart = typeof window !== "undefined" ? Math.min(window.innerHeight * 0.85, 620) : 520;
+    sheetY.set(depart);
+    animate(sheetY, 0, { duration: 0.22, ease: [0.22, 1, 0.36, 1] });
     const estClavierSouris = typeof window !== "undefined"
       && window.matchMedia?.("(hover: hover) and (pointer: fine)")?.matches;
     if (estClavierSouris) closeRef.current?.focus();
   }, [film, sheetY]);
+
+  // Pull-to-dismiss tactile 1:1 (sans frein élastique) depuis la poignée/en-tête
+  // OU depuis n'importe où dans le corps quand le scroll est tout en haut.
+  useEffect(() => {
+    const el = sheetRef.current;
+    if (!film || !el) return undefined;
+
+    let etat = null;
+
+    function onTouchStart(e) {
+      if (e.touches.length !== 1) return;
+      const t = e.touches[0];
+      const depuisTete = Boolean(e.target?.closest?.("[data-sheet-handle]"));
+      etat = {
+        startX: t.clientX,
+        startY: t.clientY,
+        originY: t.clientY,
+        startTime: Date.now(),
+        depuisTete,
+        actif: false,
+        verrouilleScroll: false,
+      };
+    }
+
+    function onTouchMove(e) {
+      if (!etat || e.touches.length !== 1) return;
+      const t = e.touches[0];
+      const dy = t.clientY - etat.startY;
+      const dx = Math.abs(t.clientX - etat.startX);
+
+      if (!etat.actif) {
+        if (etat.verrouilleScroll) return;
+        if (dx > Math.abs(dy) && dx > 6) { etat.verrouilleScroll = true; return; }
+        const scrollTop = corpsRef.current ? corpsRef.current.scrollTop : 0;
+        if (dy > 6 && (etat.depuisTete || scrollTop <= 1)) {
+          etat.actif = true;
+          etat.originY = t.clientY;
+          etat.startTime = Date.now();
+        } else if (dy < -6 && !etat.depuisTete) {
+          etat.verrouilleScroll = true;
+          return;
+        }
+      }
+
+      if (etat.actif) {
+        const offset = Math.max(0, t.clientY - etat.originY);
+        if (offset > 0 && e.cancelable) e.preventDefault();
+        sheetY.set(offset);
+      }
+    }
+
+    function onTouchEnd() {
+      if (!etat) return;
+      const fin = etat;
+      etat = null;
+      if (!fin.actif) return;
+
+      const offset = sheetY.get();
+      const duree = Math.max(1, Date.now() - fin.startTime);
+      const vitesse = offset / duree; // px/ms
+
+      // Seuil court : 55 px ou un petit coup de pouce rapide vers le bas.
+      if (offset > 55 || (offset > 22 && vitesse > 0.32)) {
+        onClose();
+      } else {
+        animate(sheetY, 0, { type: "spring", stiffness: 520, damping: 38 });
+      }
+    }
+
+    el.addEventListener("touchstart", onTouchStart, { passive: true });
+    el.addEventListener("touchmove", onTouchMove, { passive: false });
+    el.addEventListener("touchend", onTouchEnd, { passive: true });
+    el.addEventListener("touchcancel", onTouchEnd, { passive: true });
+    return () => {
+      el.removeEventListener("touchstart", onTouchStart);
+      el.removeEventListener("touchmove", onTouchMove);
+      el.removeEventListener("touchend", onTouchEnd);
+      el.removeEventListener("touchcancel", onTouchEnd);
+    };
+  }, [film, sheetY, onClose]);
 
   // Chargement des détails (1 seul appel TMDB mis en cache)
   useEffect(() => {
@@ -228,15 +312,6 @@ function FicheFilm({ film, onClose, retourEnfantRef, pied = null, zIndex = 1200 
     return () => { annule = true; };
   }, [film]);
 
-  function handleDragEnd(_, info) {
-    if (info.offset.y > 80 || info.velocity.y > 500) {
-      animate(sheetY, 800, { duration: 0.22 });
-      onClose();
-    } else {
-      animate(sheetY, 0, { type: "spring", damping: 30, stiffness: 300 });
-    }
-  }
-
   const panneau = (
     <AnimatePresence>
       {film && (
@@ -246,38 +321,36 @@ function FicheFilm({ film, onClose, retourEnfantRef, pied = null, zIndex = 1200 
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            transition={{ duration: 0.18 }}
+            transition={{ duration: 0.16 }}
             onClick={onClose}
             style={{
+              opacity: fondOpacity,
               position: "fixed", inset: 0,
               background: "rgba(0,0,0,0.58)",
-              backdropFilter: "blur(3px)",
-              WebkitBackdropFilter: "blur(3px)",
+              willChange: "opacity",
               zIndex,
             }}
           />
 
           <motion.div
+            ref={sheetRef}
             key="fiche-sheet"
             id={`details-${cle}`}
             role="dialog"
             aria-modal="true"
             aria-label={`Détails de ${film.title}`}
-            drag="y"
-            dragConstraints={{ top: 0 }}
-            dragElastic={{ top: 0.05, bottom: 0.4 }}
-            onDragEnd={handleDragEnd}
             exit={{ y: "100%" }}
-            transition={{ type: "spring", damping: 32, stiffness: 300 }}
+            transition={{ duration: 0.18, ease: [0.32, 0, 0.67, 0] }}
             onClick={e => e.stopPropagation()}
             style={{
               y: sheetY,
+              willChange: "transform",
               position: "fixed",
               left: 0, right: 0, bottom: 0,
               zIndex: zIndex + 1,
               background: "var(--surface)",
               borderRadius: "22px 22px 0 0",
-              boxShadow: "0 -6px 40px rgba(0,0,0,0.45)",
+              boxShadow: "0 -6px 32px rgba(0,0,0,0.4)",
               maxHeight: "88vh",
               maxWidth: "650px",
               margin: "0 auto",
@@ -285,57 +358,62 @@ function FicheFilm({ film, onClose, retourEnfantRef, pied = null, zIndex = 1200 
               flexDirection: "column",
             }}
           >
-            {/* Poignée */}
-            <div style={{ display: "flex", justifyContent: "center", padding: "12px 0 8px", flexShrink: 0, cursor: "grab" }}>
-              <div style={{ width: "40px", height: "4px", borderRadius: "2px", background: "var(--border-2)" }} />
-            </div>
+            {/* Poignée + en-tête fixe : zone de glissement direct vers le bas */}
+            <div data-sheet-handle="true" style={{ flexShrink: 0, touchAction: "none" }}>
+              <div style={{ display: "flex", justifyContent: "center", padding: "12px 0 8px", cursor: "grab" }}>
+                <div style={{ width: "44px", height: "4.5px", borderRadius: "99px", background: "var(--border-2)" }} />
+              </div>
 
-            {/* En-tête fixe */}
-            <div style={{
-              display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px",
-              padding: "0 20px 16px", flexShrink: 0, borderBottom: "1px solid var(--divider)",
-            }}>
-              <div style={{ minWidth: 0 }}>
-                <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
-                  <p style={{
-                    margin: 0, fontSize: "var(--t-lg)", fontWeight: "700", color: "var(--text)",
-                    lineHeight: 1.25,
-                  }}>{film.title}</p>
-                  {estTv && (
-                    <span style={{
-                      background: "var(--accent-doux)", color: "var(--accent-txt)",
-                      borderRadius: "var(--r-pill)", padding: "2px 9px",
-                      fontSize: "11px", fontWeight: "800", letterSpacing: "0.04em",
-                    }}>SÉRIE</span>
+              <div style={{
+                display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px",
+                padding: "0 20px 16px", borderBottom: "1px solid var(--divider)",
+              }}>
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                    <p style={{
+                      margin: 0, fontSize: "var(--t-lg)", fontWeight: "700", color: "var(--text)",
+                      lineHeight: 1.25,
+                    }}>{film.title}</p>
+                    {estTv && (
+                      <span style={{
+                        background: "var(--accent-doux)", color: "var(--accent-txt)",
+                        borderRadius: "var(--r-pill)", padding: "2px 9px",
+                        fontSize: "11px", fontWeight: "800", letterSpacing: "0.04em",
+                      }}>SÉRIE</span>
+                    )}
+                  </div>
+                  {(details?.annee || film.release_date) && (
+                    <p style={{ margin: "2px 0 0", fontSize: "var(--t-sm)", color: "var(--text-3)" }}>
+                      {details?.annee || film.release_date.slice(0, 4)}
+                    </p>
                   )}
                 </div>
-                {(details?.annee || film.release_date) && (
-                  <p style={{ margin: "2px 0 0", fontSize: "var(--t-sm)", color: "var(--text-3)" }}>
-                    {details?.annee || film.release_date.slice(0, 4)}
-                  </p>
-                )}
+                <button
+                  ref={closeRef}
+                  onClick={onClose}
+                  aria-label="Fermer"
+                  style={{
+                    background: "var(--surface-3)", border: "none", color: "var(--text-2)",
+                    borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center",
+                    cursor: "pointer", minWidth: "var(--touch)", minHeight: "var(--touch)", flexShrink: 0,
+                  }}
+                >
+                  <IconeCroix taille={16} />
+                </button>
               </div>
-              <button
-                ref={closeRef}
-                onClick={onClose}
-                aria-label="Fermer"
-                style={{
-                  background: "var(--surface-3)", border: "none", color: "var(--text-2)",
-                  borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center",
-                  cursor: "pointer", minWidth: "var(--touch)", minHeight: "var(--touch)", flexShrink: 0,
-                }}
-              >
-                <IconeCroix taille={16} />
-              </button>
             </div>
 
             {/* Corps défilant */}
-            <div style={{
-              overflowY: "auto",
-              padding: "20px 20px calc(28px + env(safe-area-inset-bottom))",
-              flex: 1,
-              WebkitOverflowScrolling: "touch",
-            }}>
+            <div
+              ref={corpsRef}
+              style={{
+                overflowY: "auto",
+                overscrollBehaviorY: "contain",
+                padding: "20px 20px calc(28px + env(safe-area-inset-bottom))",
+                flex: 1,
+                WebkitOverflowScrolling: "touch",
+              }}
+            >
               {pied && <div style={{ marginBottom: "20px" }}>{pied}</div>}
 
               {loading ? (
@@ -430,9 +508,8 @@ function FicheFilm({ film, onClose, retourEnfantRef, pied = null, zIndex = 1200 
                             </svg>
                           </span>
                           <span style={{
-                            background: "rgba(0,0,0,0.62)", color: "#fff",
+                            background: "rgba(0,0,0,0.72)", color: "#fff",
                             border: "1px solid rgba(255,255,255,0.22)",
-                            backdropFilter: "blur(8px)", WebkitBackdropFilter: "blur(8px)",
                             borderRadius: "var(--r-pill)", padding: "5px 14px",
                             fontSize: "var(--t-xs)", fontWeight: "700",
                           }}>
