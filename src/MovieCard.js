@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect, forwardRef, useImperativeHandle } from "react";
 import { createPortal } from "react-dom";
-import { motion, useMotionValue, useTransform, animate, AnimatePresence, useMotionValueEvent } from "framer-motion";
-import { vibrer, vibrerSucces } from "./native";
+import { motion, useMotionValue, useTransform, animate, AnimatePresence } from "framer-motion";
+import { vibrerSucces } from "./native";
 import { IconeCroix } from "./Icones";
 
 function formatDuree(minutes) {
@@ -256,19 +256,6 @@ const MovieCard = forwardRef(function MovieCard({ film, onSwipe, isTop, retourEn
     [x, y],
     ([vx, vy]) => Math.min(Math.max(Math.abs(vx), Math.abs(vy)) / 180, 0.55)
   );
-
-  // Vibration au franchissement du seuil de validation : on sait au doigt,
-  // sans regarder, que lâcher maintenant validera le swipe.
-  const seuilX = useRef(false);
-  const seuilY = useRef(false);
-  useMotionValueEvent(x, "change", v => {
-    const franchi = Math.abs(v) > 60;
-    if (franchi !== seuilX.current) { seuilX.current = franchi; if (franchi) vibrer("leger"); }
-  });
-  useMotionValueEvent(y, "change", v => {
-    const franchi = v < -60;
-    if (franchi !== seuilY.current) { seuilY.current = franchi; if (franchi) vibrer("leger"); }
-  });
 
   const [showDetails, setShowDetails]       = useState(false);
   const [details, setDetails]               = useState(null);
