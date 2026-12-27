@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
 import { IconeAmis, IconeBoite, IconeCadenas, IconeCoche, IconeCopier, IconeCroix, IconeDe, IconeFleche, IconePartage } from "./Icones";
+import FicheFilm from "./FicheFilm";
 import { db } from "./firebase";
 import {
   collection, query, where, getDocs,
@@ -398,10 +399,11 @@ function VueAjouter({ myUid, myUsername, onRetour }) {
 
 // ─── Vue : comparaison de listes ──────────────────────────────────────────────
 
-function VueComparer({ ami, listesUser, onRetour }) {
-  const [matches, setMatches]   = useState(null);
-  const [filmTire, setFilmTire] = useState(null);
-  const [loading, setLoading]   = useState(true);
+function VueComparer({ ami, listesUser, onRetour, retourEnfantRef }) {
+  const [matches, setMatches]       = useState(null);
+  const [filmTire, setFilmTire]     = useState(null);
+  const [filmDetail, setFilmDetail] = useState(null);
+  const [loading, setLoading]       = useState(true);
   const confettis = useConfettis(matches !== null && matches.length > 0 && !loading);
 
   useEffect(() => {
@@ -496,12 +498,17 @@ function VueComparer({ ami, listesUser, onRetour }) {
               </button>
 
               {filmTire && (
-                <div style={{
-                  display: "flex", gap: "14px", alignItems: "center",
-                  background: "rgba(245,158,11,0.08)", border: "1px solid rgba(245,158,11,0.25)",
-                  borderRadius: "var(--r-md)", padding: "14px", marginBottom: "12px",
-                  animation: "slideUp 0.25s ease-out",
-                }}>
+                <button
+                  type="button"
+                  onClick={() => setFilmDetail(filmTire)}
+                  style={{
+                    width: "100%", textAlign: "left", cursor: "pointer",
+                    display: "flex", gap: "14px", alignItems: "center",
+                    background: "rgba(245,158,11,0.08)", border: "1px solid rgba(245,158,11,0.28)",
+                    borderRadius: "var(--r-md)", padding: "14px", marginBottom: "12px",
+                    animation: "slideUp 0.25s ease-out",
+                  }}
+                >
                   {filmTire.poster_path ? (
                     <img
                       src={`https://image.tmdb.org/t/p/w92${filmTire.poster_path}`}
@@ -511,24 +518,31 @@ function VueComparer({ ami, listesUser, onRetour }) {
                   ) : (
                     <div style={{ width: "54px", height: "81px", borderRadius: "var(--r-xs)", background: "var(--surface-3)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>🎬</div>
                   )}
-                  <div>
+                  <div style={{ flex: 1, minWidth: 0 }}>
                     <p style={{ margin: "0 0 4px", fontSize: "var(--t-xs)", color: "var(--amber-txt)", fontWeight: "700", letterSpacing: "0.8px", textTransform: "uppercase" }}>
                       Ce soir on regarde
                     </p>
                     <p style={{ margin: 0, fontSize: "var(--t-md)", fontWeight: "700", color: "var(--text)" }}>{filmTire.title}</p>
+                    <p style={{ margin: "4px 0 0", fontSize: "var(--t-xs)", color: "var(--text-3)" }}>Voir où regarder et la bande-annonce ›</p>
                   </div>
-                </div>
+                </button>
               )}
 
               <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
                 {matches.map(film => (
-                  <div key={film.id} style={{
-                    display: "flex", gap: "12px", alignItems: "center",
-                    background: filmTire?.id === film.id ? "rgba(245,158,11,0.08)" : "var(--surface)",
-                    border: `1px solid ${filmTire?.id === film.id ? "rgba(245,158,11,0.25)" : "var(--border)"}`,
-                    borderRadius: "var(--r-sm)", padding: "10px",
-                    transition: "all 0.2s",
-                  }}>
+                  <button
+                    key={film.id}
+                    type="button"
+                    onClick={() => setFilmDetail(film)}
+                    style={{
+                      width: "100%", textAlign: "left", cursor: "pointer",
+                      display: "flex", gap: "12px", alignItems: "center",
+                      background: filmTire?.id === film.id ? "rgba(245,158,11,0.08)" : "var(--surface)",
+                      border: `1px solid ${filmTire?.id === film.id ? "rgba(245,158,11,0.25)" : "var(--border)"}`,
+                      borderRadius: "var(--r-sm)", padding: "10px",
+                      transition: "all 0.2s",
+                    }}
+                  >
                     {film.poster_path ? (
                       <img
                         src={`https://image.tmdb.org/t/p/w92${film.poster_path}`}
@@ -538,10 +552,16 @@ function VueComparer({ ami, listesUser, onRetour }) {
                     ) : (
                       <div style={{ width: "44px", height: "66px", borderRadius: "var(--r-xs)", background: "var(--surface-3)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>🎬</div>
                     )}
-                    <span style={{ fontSize: "var(--t-sm)", color: "var(--text)", fontWeight: "500" }}>{film.title}</span>
-                  </div>
+                    <span style={{ flex: 1, fontSize: "var(--t-sm)", color: "var(--text)", fontWeight: "500" }}>{film.title}</span>
+                    <span style={{ color: "var(--text-4)", fontSize: "var(--t-md)", flexShrink: 0 }}>›</span>
+                  </button>
                 ))}
               </div>
+              <FicheFilm
+                film={filmDetail}
+                onClose={() => setFilmDetail(null)}
+                retourEnfantRef={retourEnfantRef}
+              />
             </>
           )}
         </div>
@@ -652,6 +672,7 @@ function Match({ user, username, listesUser, isGuest, onSeConnecter, retourEnfan
           ami={amiSelectionne}
           listesUser={listesUser}
           onRetour={() => setVue("amis")}
+          retourEnfantRef={retourEnfantRef}
         />
       </div>
     );

@@ -79,6 +79,12 @@ function Profil({ username, user, listes: listesBrut, genres = [], isGuest, onSe
     );
   }
 
+  const filmsAimes = [
+    ...listes.aVoir,
+    ...listes.dejavu.filter(f => f.avis === "adore" || f.avis === "aime"),
+  ];
+  const coupsDeCoeur = listes.dejavu.filter(f => f.avis === "adore").reverse();
+
   return (
     <div style={{ width: "100%", display: "flex", flexDirection: "column", gap: "16px" }}>
 
@@ -100,8 +106,38 @@ function Profil({ username, user, listes: listesBrut, genres = [], isGuest, onSe
       {/* Stats */}
       <StatsCard label="Mes stats" totalSwipes={totalSwipes} listes={listes} />
 
+      {/* Coups de cœur (films déjà vus notés ❤️) */}
+      {coupsDeCoeur.length > 0 && (
+        <div style={{
+          background: "var(--surface)", borderRadius: "var(--r-lg)", padding: "20px",
+          border: "1px solid var(--border)", boxShadow: "var(--shadow-sm)",
+        }}>
+          <p style={{ margin: "0 0 14px", color: "var(--text-3)", fontSize: "var(--t-xs)", fontWeight: "700", letterSpacing: "1.2px", textTransform: "uppercase" }}>
+            ❤️ Coups de cœur ({coupsDeCoeur.length})
+          </p>
+          <div style={{ display: "flex", gap: "10px", overflowX: "auto", paddingBottom: "4px" }} className="genres-scroll">
+            {coupsDeCoeur.slice(0, 10).map(f => (
+              <div key={f.id} style={{ width: "74px", flexShrink: 0 }}>
+                {f.poster_path ? (
+                  <img
+                    src={`https://image.tmdb.org/t/p/w185${f.poster_path}`}
+                    alt={f.title}
+                    style={{ width: "74px", height: "111px", objectFit: "cover", borderRadius: "var(--r-xs)", display: "block", boxShadow: "var(--shadow-sm)" }}
+                  />
+                ) : (
+                  <div style={{ width: "74px", height: "111px", borderRadius: "var(--r-xs)", background: "var(--surface-3)", display: "flex", alignItems: "center", justifyContent: "center" }}>🎬</div>
+                )}
+                <p style={{ margin: "5px 0 0", fontSize: "11px", color: "var(--text-2)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                  {f.title}
+                </p>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* Portrait de goûts */}
-      <PortraitCard portrait={portrait(listes.aVoir, genres)} />
+      <PortraitCard portrait={portrait(filmsAimes, genres)} />
 
     </div>
   );
@@ -138,7 +174,7 @@ function PortraitCard({ portrait: p }) {
         Mes goûts
       </p>
       <p style={{ margin: "0 0 18px", color: "var(--text-3)", fontSize: "var(--t-xs)" }}>
-        D'après les {p.total} film{p.total > 1 ? "s" : ""} de ta liste « À voir »
+        D'après les {p.total} film{p.total > 1 ? "s" : ""} retenus ou aimés
       </p>
 
       {/* Genres : la barre porte la proportion, le nombre reste lisible seul */}

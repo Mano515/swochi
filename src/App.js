@@ -7,7 +7,7 @@ import { doc, updateDoc, getDoc, runTransaction } from "firebase/firestore";
 import MovieCard    from "./MovieCard";
 import Login        from "./Login";
 import Match        from "./Match";
-import MesFilms     from "./MesFilms";
+import MesFilms, { AVIS_OPTIONS } from "./MesFilms";
 import GenreScroll  from "./GenreScroll";
 import MenuBurger   from "./MenuBurger";
 import Profil       from "./Profil";
@@ -61,7 +61,28 @@ function compacterFilm(f, avecGenres = true) {
   if (avecGenres && Array.isArray(f.genre_ids) && f.genre_ids.length) {
     out.genre_ids = f.genre_ids;
   }
+  if (f.avis) {
+    out.avis = f.avis;
+  }
   return out;
+}
+
+// Graines de recommandations : coups de cœur et films aimés en priorité, complétés par « À voir ».
+function grainesReco(l) {
+  const dejavu = l?.dejavu || [];
+  const aVoir  = l?.aVoir  || [];
+  const adores = dejavu.filter(f => f.avis === "adore").slice(-3).reverse();
+  const aimes  = dejavu.filter(f => f.avis === "aime").slice(-2).reverse();
+  const recentsAVoir = aVoir.slice(-5).reverse();
+  const vus = new Set();
+  const res = [];
+  for (const f of [...adores, ...aimes, ...recentsAVoir]) {
+    if (!f || vus.has(f.id)) continue;
+    vus.add(f.id);
+    res.push(f);
+    if (res.length >= 5) break;
+  }
+  return res;
 }
 
 function compacterListes(l) {
@@ -139,11 +160,13 @@ function App() {
   const [showOnboarding, setShowOnboarding]     = useState(false);
   const [showGuestPrompt, setShowGuestPrompt]   = useState(false);
   const [toast, setToast]                 = useState(null);
+  const [avisRapide, setAvisRapide]       = useState(null);   // { id, title } affiché 5 s après un swipe « Déjà vu »
 
   // Refs (pas de re-render nécessaire)
   const fetchIdRef       = useRef(0);   // annule les fetchs obsolètes
   const swipesInvite     = useRef(0);   // compte les swipes en mode invité
   const toastTimer       = useRef(null);
+  const avisTimer        = useRef(null);
   const carteRef         = useRef(null);   // pilote l'animation de la carte du dessus
   const retourEnfantRef  = useRef(null);   // ferme un sous-panneau ouvert (fiche film, sous-vue amis)
   const listesInviteRef  = useRef(null);   // conserve les swipes invité le temps de choisir un pseudo
@@ -291,7 +314,7 @@ function App() {
         setUsername(snap.data().username);
 
         const pageRestauree = parseInt(localStorage.getItem("swochi_page") || "1", 10);
-        chargerFilms(pageRestauree, idsDejaSwiped, [], filtres, listesFusionnees.aVoir);
+        chargerFilms(pageRestauree, idsDejaSwiped, [], filtres, grainesReco(listesFusionnees));
         if (!localStorage.getItem("swochi_onboarded")) setShowOnboarding(true);
 
         setLoadingUserData(false);
@@ -316,7 +339,7 @@ function App() {
     setHistorique([]);
     swipesInvite.current = 0;
     const pageRestauree = parseInt(localStorage.getItem("swochi_page") || "1", 10);
-    chargerFilms(pageRestauree, savedSwiped, [], filtres, savedListes.aVoir);
+    chargerFilms(pageRestauree, savedSwiped, [], filtres, grainesReco(savedListes));
     if (!localStorage.getItem("swochi_onboarded")) setShowOnboarding(true);
   }, [isGuest, loading, user]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -376,12 +399,10 @@ function App() {
         }
       } else {
         // ── Étape 1 : recommandations personnalisées ──────────────────────────
-        // Seulement si l'utilisateur a des films aimés et qu'aucun filtre n'est posé
-        const filmsAimes = filmsAimesParam ?? listes.aVoir;
-        if (filmsAimes.length >= 2 && aucunFiltre(f)) {
-          // On prend les 5 derniers films aimés (goûts les plus récents)
-          const echantillon = filmsAimes.slice(-5).reverse();
-          const resultats   = await Promise.all(echantillon.map(x => fetchRecommandations(x.id)));
+        // Seulement si l'utilisateur a des films aimés / à voir et qu'aucun filtre n'est posé
+        const graines = filmsAimesParam ?? grainesReco(listes);
+        if (graines.length >= 2 && aucunFiltre(f)) {
+          const resultats = await Promise.all(graines.map(x => fetchRecommandations(x.id)));
           if (monId !== fetchIdRef.current) return;
 
           resultats.flat().forEach(retenir);
@@ -467,7 +488,7 @@ function App() {
       setListes(listesInitiales);
       setDejaSwiped(idsInit);
       setUsername(pseudo);
-      chargerFilms(1, idsInit, [], filtres, listesInitiales.aVoir);
+      chargerFilms(1, idsInit, [], filtres, grainesReco(listesInitiales));
       if (!localStorage.getItem("swochi_onboarded")) setShowOnboarding(true);
     } catch (e) {
       setUsernameError(e.message || "Une erreur est survenue, réessayez.");
@@ -494,6 +515,15 @@ function App() {
     setHistorique(h => [...h, { film: filmCompact, direction }]);
     sauvegarderListes(newListes, newSwiped);
 
+    // Avis rapide non bloquant après un swipe « Déjà vu »
+    if (avisTimer.current) clearTimeout(avisTimer.current);
+    if (direction === "up") {
+      setAvisRapide({ id: filmCompact.id, title: filmCompact.title });
+      avisTimer.current = setTimeout(() => setAvisRapide(null), 5000);
+    } else {
+      setAvisRapide(null);
+    }
+
     // Prompt de création de compte après 10 swipes invité
     if (isGuest) {
       swipesInvite.current += 1;
@@ -504,8 +534,24 @@ function App() {
     const nextIndex = index + 1;
     if (nextIndex >= films.length - 15 && !loadingFilms) {
       // `page` pointe déjà sur la prochaine page non lue : y ajouter 1 en sautait une.
-      chargerFilms(page, newSwiped, [...films], filtres, newListes.aVoir);
+      chargerFilms(page, newSwiped, [...films], filtres, grainesReco(newListes));
     }
+  }
+
+  // Enregistre (ou efface) l'avis sur un film déjà vu
+  function handleNoter(filmId, avis) {
+    const newListes = {
+      ...listes,
+      dejavu: listes.dejavu.map(f => {
+        if (f.id !== filmId) return f;
+        const copie = { ...f };
+        if (avis) copie.avis = avis;
+        else delete copie.avis;
+        return copie;
+      }),
+    };
+    setListes(newListes);
+    sauvegarderListes(newListes, dejaSwiped);
   }
 
   function handleRetour() {
@@ -802,10 +848,16 @@ function App() {
             </div>
           )}
 
-          {/* Genres (uniquement sur l'onglet découvrir) */}
+          {/* Genres + pastilles des filtres actifs (uniquement sur l'onglet découvrir) */}
           {onglet === "swipe" && (
             <div className="genres-row">
-              <GenreScroll genres={genres} genresChoisis={filtres.genres} onBasculer={basculerGenre} />
+              <GenreScroll
+                genres={genres}
+                genresChoisis={filtres.genres}
+                filtres={filtres}
+                onBasculer={basculerGenre}
+                onRetirerFiltre={transformer => appliquerFiltres(transformer(filtres))}
+              />
             </div>
           )}
         </header>
@@ -897,7 +949,7 @@ function App() {
           {onglet === "mesfilms" && (
             <div className="onglet-content">
               <ErrorBoundary>
-                <MesFilms listes={listes} onDeplacer={handleDeplacer} onSupprimer={handleSupprimer} isGuest={isGuest} retourEnfantRef={retourEnfantRef} />
+                <MesFilms listes={listes} onDeplacer={handleDeplacer} onSupprimer={handleSupprimer} onNoter={handleNoter} isGuest={isGuest} retourEnfantRef={retourEnfantRef} />
               </ErrorBoundary>
             </div>
           )}
@@ -911,6 +963,58 @@ function App() {
           )}
         </main>
       </div>
+
+      {/* Pastille d'avis rapide non bloquante après un swipe « Déjà vu » */}
+      {avisRapide && onglet === "swipe" && (
+        <div
+          role="region"
+          aria-label={`Noter ${avisRapide.title}`}
+          style={{
+            position: "fixed",
+            bottom: "calc(94px + env(safe-area-inset-bottom))",
+            left: "50%",
+            transform: "translateX(-50%)",
+            zIndex: 950,
+            background: "var(--surface)",
+            border: "1px solid var(--border-2)",
+            borderRadius: "var(--r-pill)",
+            padding: "6px 8px 6px 14px",
+            boxShadow: "var(--shadow-lg)",
+            display: "flex",
+            alignItems: "center",
+            gap: "6px",
+            maxWidth: "92vw",
+            animation: "apparaitre 0.18s ease-out",
+          }}
+        >
+          <span style={{
+            fontSize: "var(--t-xs)", fontWeight: "700", color: "var(--text-2)",
+            overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: "120px",
+          }}>
+            {avisRapide.title}
+          </span>
+          {AVIS_OPTIONS.map(a => (
+            <button
+              key={a.key}
+              type="button"
+              aria-label={`${a.label} : ${avisRapide.title}`}
+              onClick={() => {
+                vibrer("leger");
+                handleNoter(avisRapide.id, a.key);
+                setAvisRapide(null);
+              }}
+              style={{
+                width: "36px", height: "36px", borderRadius: "50%",
+                background: "var(--surface-2)", border: "1px solid var(--border)",
+                fontSize: "17px", cursor: "pointer", flexShrink: 0,
+                display: "flex", alignItems: "center", justifyContent: "center",
+              }}
+            >
+              {a.emoji}
+            </button>
+          ))}
+        </div>
+      )}
 
       {/* Toast (notifications) */}
       {toast && (

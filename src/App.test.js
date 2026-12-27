@@ -1,6 +1,7 @@
 import { render, screen, fireEvent } from '@testing-library/react';
 import App from './App';
 import MesFilms from './MesFilms';
+import GenreScroll from './GenreScroll';
 import {
   FILTRES_DEFAUT,
   nbFiltresActifs,
@@ -39,33 +40,80 @@ test('affiche le titre SWOCHI', () => {
   expect(screen.getByText(/swochi/i)).toBeInTheDocument();
 });
 
-test('MesFilms affiche les icônes SVG dans Déplacer vers et déclenche les actions', () => {
-  const film = {
+test('MesFilms ouvre FicheFilm avec icônes SVG, tirage au sort et avis Déjà vu', () => {
+  const film1 = {
     id: 550,
     title: 'Fight Club',
     poster_path: '/poster.jpg',
-    release_date: '1999-10-15',
+    release_date: '1999',
     vote_average: 8.4,
-    overview: 'Synopsis de test',
+  };
+  const film2 = {
+    id: 27205,
+    title: 'Inception',
+    poster_path: '/poster2.jpg',
+    release_date: '2010',
+    vote_average: 8.3,
   };
   const onDeplacer = jest.fn();
   const onSupprimer = jest.fn();
+  const onNoter = jest.fn();
 
   render(
     <MesFilms
-      listes={{ aVoir: [film], dejavu: [], pasInteresse: [] }}
+      listes={{ aVoir: [film1, film2], dejavu: [film1], pasInteresse: [] }}
       onDeplacer={onDeplacer}
       onSupprimer={onSupprimer}
+      onNoter={onNoter}
       isGuest={true}
     />
   );
 
+  // Tirage au sort solo sur « À voir »
+  fireEvent.click(screen.getByRole('button', { name: /ce soir je regarde quoi/i }));
+  expect(screen.getByText(/tirage du soir/i)).toBeInTheDocument();
+
+  // Ouvrir FicheFilm et déplacer
   fireEvent.click(screen.getByLabelText(/voir les détails de fight club/i));
   const btnDejaVu = screen.getByRole('button', { name: /déjà vu/i });
   expect(btnDejaVu.innerHTML).toContain('<svg');
-
   fireEvent.click(btnDejaVu);
-  expect(onDeplacer).toHaveBeenCalledWith(film, 'aVoir', 'dejavu');
+  expect(onDeplacer).toHaveBeenCalledWith(film1, 'aVoir', 'dejavu');
+
+  // Onglet Déjà vu : noter un film
+  fireEvent.click(screen.getByRole('tab', { name: /déjà vu/i }));
+  fireEvent.click(screen.getByLabelText(/voir les détails de fight club/i));
+  fireEvent.click(screen.getByRole('button', { name: /coup de cœur/i }));
+  expect(onNoter).toHaveBeenCalledWith(550, 'adore');
+});
+
+test('GenreScroll affiche les pastilles de filtres actifs et les retire en un clic', () => {
+  const filtres = {
+    ...FILTRES_DEFAUT,
+    plateformes: ['8'],
+    noteMin: 7.5,
+  };
+  const onRetirerFiltre = jest.fn();
+
+  render(
+    <GenreScroll
+      genres={[{ id: 28, name: 'Action' }]}
+      genresChoisis={[]}
+      filtres={filtres}
+      onBasculer={() => {}}
+      onRetirerFiltre={onRetirerFiltre}
+    />
+  );
+
+  const chipNetflix = screen.getByRole('button', { name: /retirer le filtre netflix/i });
+  expect(chipNetflix).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: /retirer le filtre ★ 7\.5\+/i })).toBeInTheDocument();
+
+  fireEvent.click(chipNetflix);
+  expect(onRetirerFiltre).toHaveBeenCalledTimes(1);
+  const next = onRetirerFiltre.mock.calls[0][0](filtres);
+  expect(next.plateformes).toEqual([]);
+  expect(next.noteMin).toBe(7.5);
 });
 
 test('filtres : comptage, paramètres plateformes FR et filtrage palmarès', () => {
