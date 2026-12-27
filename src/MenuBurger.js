@@ -13,15 +13,19 @@ const ONGLETS_COMPLET = [
 
 const FOCUSABLES = 'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])';
 
-function MenuBurger({ ouvert, onFermer, onglet, onOnglet, isGuest, onSeConnecter }) {
+function MenuBurger({ ouvert, onFermer, onglet, onOnglet, isGuest, onSeConnecter, username, totalSwipes = 0 }) {
   const drawerRef    = useRef(null);
   const fermerBtnRef = useRef(null);
   const ONGLETS      = ONGLETS_COMPLET;
   const { theme, toggleTheme } = useTheme();
 
   useEffect(() => {
+    if (drawerRef.current) drawerRef.current.inert = !ouvert;
     if (!ouvert) return;
-    fermerBtnRef.current?.focus();
+    // Focus clavier uniquement sur ordinateur : évite le contour bleu sur mobile tactile.
+    const estClavierSouris = typeof window !== "undefined"
+      && window.matchMedia?.("(hover: hover) and (pointer: fine)")?.matches;
+    if (estClavierSouris) fermerBtnRef.current?.focus();
 
     const handler = e => {
       if (e.key === "Escape") onFermer();
@@ -76,19 +80,43 @@ function MenuBurger({ ouvert, onFermer, onglet, onOnglet, isGuest, onSeConnecter
           boxShadow: ouvert ? "var(--shadow-lg)" : "none",
         }}
       >
-        {/* En-tête */}
+        {/* En-tête : identité utilisateur + bouton fermer */}
         <div style={{
-          padding: "calc(18px + env(safe-area-inset-top)) 18px 14px",
+          padding: "calc(16px + env(safe-area-inset-top)) 16px 16px",
           borderBottom: "1px solid var(--divider)",
-          display: "flex", alignItems: "center", justifyContent: "flex-end",
+          display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px",
         }}>
+          {!isGuest && username ? (
+            <div style={{ display: "flex", alignItems: "center", gap: "11px", minWidth: 0 }}>
+              <div style={{
+                width: "40px", height: "40px", borderRadius: "50%", flexShrink: 0,
+                background: "linear-gradient(135deg, var(--accent), var(--accent-txt))",
+                color: "#fff", fontWeight: "700", fontSize: "var(--t-md)",
+                display: "flex", alignItems: "center", justifyContent: "center",
+              }}>
+                {username[0].toUpperCase()}
+              </div>
+              <div style={{ minWidth: 0 }}>
+                <p style={{ margin: 0, fontSize: "var(--t-md)", fontWeight: "700", color: "var(--text)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                  @{username}
+                </p>
+                <p style={{ margin: 0, fontSize: "var(--t-xs)", color: "var(--text-3)" }}>
+                  {totalSwipes} film{totalSwipes > 1 ? "s" : ""} swipé{totalSwipes > 1 ? "s" : ""}
+                </p>
+              </div>
+            </div>
+          ) : (
+            <span style={{ fontSize: "var(--t-md)", fontWeight: "800", letterSpacing: "0.02em", color: "var(--accent-txt)" }}>
+              SWOCHI
+            </span>
+          )}
           <button
             ref={fermerBtnRef}
             onClick={onFermer}
             aria-label="Fermer le menu"
             style={{
               background: "var(--surface-2)", border: "1px solid var(--border)",
-              color: "var(--text-2)", cursor: "pointer", lineHeight: 1,
+              color: "var(--text-2)", cursor: "pointer", lineHeight: 1, flexShrink: 0,
               display: "flex", alignItems: "center", justifyContent: "center",
               minWidth: "var(--touch)", minHeight: "var(--touch)", borderRadius: "var(--r-sm)",
             }}
@@ -111,7 +139,7 @@ function MenuBurger({ ouvert, onFermer, onglet, onOnglet, isGuest, onSeConnecter
           </div>
         )}
 
-        {/* Navigation — cachée sur desktop (tabs dans le header) */}
+        {/* Navigation principale */}
         <nav aria-label="Navigation principale" className="menu-nav-mobile" style={{ padding: "16px 14px 0" }}>
           {ONGLETS.map(o => {
             const actif = onglet === o.key;
@@ -154,40 +182,36 @@ function MenuBurger({ ouvert, onFermer, onglet, onOnglet, isGuest, onSeConnecter
               </button>
             );
           })}
-
-
-          {/* Toggle thème */}
-          <div style={{ borderTop: "1px solid var(--divider)", marginTop: "12px", paddingTop: "8px" }}>
-            <button
-              onClick={toggleTheme}
-              style={{
-                width: "100%", textAlign: "left",
-                background: "transparent", border: "none",
-                color: "var(--text-3)", borderRadius: "var(--r-md)",
-                padding: "14px 18px", cursor: "pointer",
-                display: "flex", alignItems: "center", gap: "14px",
-                transition: "background 0.15s",
-              }}
-            >
-              <span style={{ fontSize: "var(--t-xl)", lineHeight: 1, width: "28px", textAlign: "center", flexShrink: 0 }}>
-                {theme === "dark" ? <IconeSoleil taille={20} /> : <IconeLune taille={20} />}
-              </span>
-              <span style={{ fontSize: "var(--t-lg)", fontWeight: "500" }}>
-                {theme === "dark" ? "Mode clair" : "Mode sombre"}
-              </span>
-            </button>
-          </div>
         </nav>
 
-        {/* Pied de page */}
-        <div style={{ padding: "14px", borderTop: "1px solid var(--divider)" }}>
+        {/* Pied de page ancré en bas : thème + compte */}
+        <div style={{ marginTop: "auto", padding: "12px 14px 16px", borderTop: "1px solid var(--divider)", display: "flex", flexDirection: "column", gap: "8px" }}>
+          <button
+            onClick={toggleTheme}
+            style={{
+              width: "100%", textAlign: "left",
+              background: "var(--surface-2)", border: "1px solid var(--border)",
+              color: "var(--text-2)", borderRadius: "var(--r-sm)",
+              padding: "12px 14px", minHeight: "var(--touch)", cursor: "pointer",
+              display: "flex", alignItems: "center", gap: "12px",
+              transition: "background 0.15s",
+            }}
+          >
+            <span style={{ display: "flex", alignItems: "center", justifyContent: "center", width: "24px", flexShrink: 0 }}>
+              {theme === "dark" ? <IconeSoleil taille={19} /> : <IconeLune taille={19} />}
+            </span>
+            <span style={{ fontSize: "var(--t-sm)", fontWeight: "600" }}>
+              {theme === "dark" ? "Mode clair" : "Mode sombre"}
+            </span>
+          </button>
+
           {isGuest ? (
             <button
               onClick={onSeConnecter}
               style={{
                 width: "100%", background: "var(--accent)",
                 border: "none", color: "white",
-                borderRadius: "var(--r-sm)", padding: "13px",
+                borderRadius: "var(--r-sm)", padding: "13px", minHeight: "var(--touch)",
                 fontSize: "var(--t-sm)", fontWeight: "600", cursor: "pointer",
                 boxShadow: "0 4px 14px rgb(var(--accent-rvb) / 0.3)",
               }}
@@ -199,9 +223,9 @@ function MenuBurger({ ouvert, onFermer, onglet, onOnglet, isGuest, onSeConnecter
               onClick={() => signOut(auth)}
               style={{
                 width: "100%", background: "transparent",
-                border: "1px solid var(--border-2)", color: "var(--text-3)",
-                borderRadius: "var(--r-sm)", padding: "12px",
-                fontSize: "var(--t-sm)", cursor: "pointer",
+                border: "1px solid var(--border-2)", color: "var(--red-txt)",
+                borderRadius: "var(--r-sm)", padding: "12px", minHeight: "var(--touch)",
+                fontSize: "var(--t-sm)", fontWeight: "600", cursor: "pointer",
               }}
             >
               Déconnexion

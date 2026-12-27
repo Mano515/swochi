@@ -130,7 +130,7 @@ function BottomSheet({ panneauId, film, details, loadingDetails, showDetails, cl
             {/* Contenu scrollable */}
             <div style={{
               overflowY: "auto",
-              padding: "20px",
+              padding: "20px 20px calc(28px + env(safe-area-inset-bottom))",
               flex: 1,
               WebkitOverflowScrolling: "touch",
             }}>
@@ -162,32 +162,61 @@ function BottomSheet({ panneauId, film, details, loadingDetails, showDetails, cl
                   {/* Genres */}
                   <Section label="GENRES" value={details.genres} />
 
-                  {/* Bande-annonce */}
+                  {/* Bande-annonce : vignette cliquable vers YouTube (évite les écrans noirs
+                      d'embed bloqué par les studios dans la WebView Capacitor) */}
                   {details.trailerKey && (
                     <div style={{ marginBottom: "20px" }}>
                       <Label>BANDE-ANNONCE</Label>
-                      <div style={{
-                        position: "relative",
-                        paddingBottom: "56.25%",
-                        borderRadius: "var(--r-sm)",
-                        overflow: "hidden",
-                        background: "#000",
-                      }}>
-                        <iframe
-                          src={`https://www.youtube.com/embed/${details.trailerKey}?rel=0&modestbranding=1`}
-                          title="Bande-annonce"
-                          referrerPolicy="strict-origin-when-cross-origin"
-                          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                          allowFullScreen
+                      <a
+                        href={`https://www.youtube.com/watch?v=${details.trailerKey}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        aria-label={`Voir la bande-annonce de ${film.title} sur YouTube`}
+                        style={{
+                          position: "relative",
+                          display: "block",
+                          paddingBottom: "56.25%",
+                          borderRadius: "var(--r-md)",
+                          overflow: "hidden",
+                          background: "#0b0e14",
+                          textDecoration: "none",
+                          boxShadow: "var(--shadow-md)",
+                        }}
+                      >
+                        <img
+                          src={`https://i.ytimg.com/vi/${details.trailerKey}/hqdefault.jpg`}
+                          alt=""
                           style={{
-                            position: "absolute",
-                            inset: 0,
-                            width: "100%",
-                            height: "100%",
-                            border: "none",
+                            position: "absolute", inset: 0, width: "100%", height: "100%",
+                            objectFit: "cover", display: "block",
                           }}
                         />
-                      </div>
+                        <div style={{
+                          position: "absolute", inset: 0,
+                          background: "linear-gradient(to top, rgba(0,0,0,0.72), rgba(0,0,0,0.18) 55%, rgba(0,0,0,0.28))",
+                          display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "10px",
+                        }}>
+                          <span style={{
+                            width: "56px", height: "56px", borderRadius: "50%",
+                            background: "linear-gradient(145deg, #ff3b30, #dc2626)",
+                            color: "#fff", display: "flex", alignItems: "center", justifyContent: "center",
+                            boxShadow: "0 8px 24px rgba(220,38,38,0.5)",
+                          }}>
+                            <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                              <path d="M8 5.14v14l11-7-11-7z" />
+                            </svg>
+                          </span>
+                          <span style={{
+                            background: "rgba(0,0,0,0.62)", color: "#fff",
+                            border: "1px solid rgba(255,255,255,0.22)",
+                            backdropFilter: "blur(8px)", WebkitBackdropFilter: "blur(8px)",
+                            borderRadius: "var(--r-pill)", padding: "5px 14px",
+                            fontSize: "var(--t-xs)", fontWeight: "700",
+                          }}>
+                            Voir sur YouTube
+                          </span>
+                        </div>
+                      </a>
                     </div>
                   )}
 
@@ -275,6 +304,10 @@ const MovieCard = forwardRef(function MovieCard({ film, onSwipe, isTop, retourEn
   }, []);
 
   useEffect(() => {
+    // Évite d'afficher un anneau de focus clavier autour de la croix sur écran tactile.
+    const estClavierSouris = typeof window !== "undefined"
+      && window.matchMedia?.("(hover: hover) and (pointer: fine)")?.matches;
+    if (!estClavierSouris) return;
     if (showDetails) closeRef.current?.focus();
     else cardRef.current?.focus();
   }, [showDetails]);
@@ -372,13 +405,13 @@ const MovieCard = forwardRef(function MovieCard({ film, onSwipe, isTop, retourEn
   }
 
   // Carte suivante : visible sous la carte du dessus pour donner l'impression
-  // d'une pile physique — on sait qu'il y a "quelque chose après".
+  // d'une pile physique sans venir coller le dock flottant.
   if (!isTop) {
     return (
       <motion.div
         aria-hidden="true"
-        initial={{ scale: 0.90, y: 34 }}
-        animate={{ scale: 0.94, y: 28 }}
+        initial={{ scale: 0.92, y: 20 }}
+        animate={{ scale: 0.95, y: 15 }}
         transition={{ type: "spring", damping: 26, stiffness: 220 }}
         style={{
           position: "absolute", inset: 0,

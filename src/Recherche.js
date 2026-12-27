@@ -112,7 +112,7 @@ function DetailFilm({ film, onClose, retourEnfantRef }) {
             </div>
 
             {/* Body */}
-            <div style={{ overflowY: "auto", padding: "var(--s-5)", flex: 1, WebkitOverflowScrolling: "touch" }}>
+            <div style={{ overflowY: "auto", padding: "var(--s-5) var(--s-5) calc(28px + env(safe-area-inset-bottom))", flex: 1, WebkitOverflowScrolling: "touch" }}>
               {loading ? (
                 <div style={{ display: "flex", justifyContent: "center", padding: "40px 0" }}>
                   <div style={{ width: "32px", height: "32px", border: "3px solid var(--border-2)", borderTopColor: "var(--accent)", borderRadius: "50%", animation: "spin 0.8s linear infinite" }} />
@@ -126,13 +126,52 @@ function DetailFilm({ film, onClose, retourEnfantRef }) {
                     ))}
                   </div>
 
-                  {/* Trailer */}
+                  {/* Trailer : vignette cliquable vers YouTube */}
                   {details.trailerKey && (
                     <div style={{ marginBottom: "20px" }}>
                       <SectionLabel>BANDE-ANNONCE</SectionLabel>
-                      <div style={{ position: "relative", paddingBottom: "56.25%", borderRadius: "var(--r-sm)", overflow: "hidden", background: "#000" }}>
-                        <iframe src={`https://www.youtube.com/embed/${details.trailerKey}?rel=0&modestbranding=1`} title="Bande-annonce" referrerPolicy="strict-origin-when-cross-origin" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowFullScreen style={{ position: "absolute", inset: 0, width: "100%", height: "100%", border: "none" }} />
-                      </div>
+                      <a
+                        href={`https://www.youtube.com/watch?v=${details.trailerKey}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        aria-label={`Voir la bande-annonce de ${film.title} sur YouTube`}
+                        style={{
+                          position: "relative", display: "block", paddingBottom: "56.25%",
+                          borderRadius: "var(--r-md)", overflow: "hidden", background: "#0b0e14",
+                          textDecoration: "none", boxShadow: "var(--shadow-md)",
+                        }}
+                      >
+                        <img
+                          src={`https://i.ytimg.com/vi/${details.trailerKey}/hqdefault.jpg`}
+                          alt=""
+                          style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", display: "block" }}
+                        />
+                        <div style={{
+                          position: "absolute", inset: 0,
+                          background: "linear-gradient(to top, rgba(0,0,0,0.72), rgba(0,0,0,0.18) 55%, rgba(0,0,0,0.28))",
+                          display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "10px",
+                        }}>
+                          <span style={{
+                            width: "56px", height: "56px", borderRadius: "50%",
+                            background: "linear-gradient(145deg, #ff3b30, #dc2626)",
+                            color: "#fff", display: "flex", alignItems: "center", justifyContent: "center",
+                            boxShadow: "0 8px 24px rgba(220,38,38,0.5)",
+                          }}>
+                            <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                              <path d="M8 5.14v14l11-7-11-7z" />
+                            </svg>
+                          </span>
+                          <span style={{
+                            background: "rgba(0,0,0,0.62)", color: "#fff",
+                            border: "1px solid rgba(255,255,255,0.22)",
+                            backdropFilter: "blur(8px)", WebkitBackdropFilter: "blur(8px)",
+                            borderRadius: "var(--r-pill)", padding: "5px 14px",
+                            fontSize: "var(--t-xs)", fontWeight: "700",
+                          }}>
+                            Voir sur YouTube
+                          </span>
+                        </div>
+                      </a>
                     </div>
                   )}
 
@@ -165,16 +204,16 @@ function DetailSection({ label, value }) {
 /* ── Badge liste ── */
 function ListeBadge({ liste }) {
   const config = {
-    aVoir:        { label: "À voir",    color: "var(--green-txt)",  bg: "rgba(34,197,94,0.1)"   },
-    pasInteresse: { label: "Pas intéressé", color: "var(--text-3)", bg: "var(--surface-3)"   },
-    dejavu:       { label: "Déjà vu",   color: "var(--blue-txt)",   bg: "rgb(var(--accent-rvb) / 0.1)"  },
+    aVoir:        { label: "À voir",  color: "var(--green-txt)", bg: "rgba(34,197,94,0.12)" },
+    pasInteresse: { label: "Ignoré",  color: "var(--red-txt)",   bg: "rgba(239,68,68,0.12)" },
+    dejavu:       { label: "Déjà vu", color: "var(--blue-txt)",  bg: "rgb(var(--accent-rvb) / 0.12)" },
   }[liste];
   if (!config) return null;
   return (
     <span style={{
-      display: "inline-block", fontSize: "var(--t-xs)", fontWeight: "600",
+      display: "inline-block", fontSize: "var(--t-xs)", fontWeight: "700",
       color: config.color, background: config.bg,
-      borderRadius: "var(--r-lg)", padding: "3px 10px",
+      borderRadius: "var(--r-pill)", padding: "4px 11px",
     }}>{config.label}</span>
   );
 }
@@ -219,19 +258,22 @@ function LigneFilm({ film, listes, onAVoir, onPasInteresse, onDejaVu, onOuvrirDe
         {dansList
           ? <ListeBadge liste={dansList} />
           : (
-            <div style={{ display: "flex", flexWrap: "wrap", gap: "6px" }} onClick={e => e.stopPropagation()}>
+            <div style={{ display: "flex", alignItems: "center", gap: "8px" }} onClick={e => e.stopPropagation()}>
               <button
                 onClick={() => onPasInteresse(film)}
-                style={{ ...pillBtn, color: "var(--text-3)", borderColor: "var(--border-2)" }}
-              ><IconeCroix taille={13} /> Passer</button>
+                aria-label={`Ignorer ${film.title}`}
+                style={{ ...miniVoteBtn, background: "linear-gradient(145deg, #ff6467, #dc2626)", boxShadow: "0 4px 12px rgba(239,68,68,0.28)" }}
+              ><IconeCroix taille={16} /></button>
               <button
                 onClick={() => onDejaVu(film)}
-                style={{ ...pillBtn, color: "var(--blue-txt)", borderColor: "var(--blue)", background: "rgb(var(--accent-rvb) / 0.08)" }}
-              ><IconeOeil taille={13} /> Déjà vu</button>
+                aria-label={`Marquer ${film.title} comme déjà vu`}
+                style={{ ...miniVoteBtn, background: "linear-gradient(145deg, #4f95ff, #2563eb)", boxShadow: "0 4px 12px rgba(37,99,235,0.28)" }}
+              ><IconeOeil taille={16} /></button>
               <button
                 onClick={() => onAVoir(film)}
-                style={{ ...pillBtn, color: "var(--green-txt)", borderColor: "var(--green)", background: "rgba(34,197,94,0.08)" }}
-              ><IconeCoeur taille={13} /> À voir</button>
+                aria-label={`Ajouter ${film.title} à voir`}
+                style={{ ...miniVoteBtn, background: "linear-gradient(145deg, #28db6b, #14a04b)", boxShadow: "0 4px 12px rgba(34,197,94,0.32)" }}
+              ><IconeCoeur taille={16} /></button>
             </div>
           )
         }
@@ -243,19 +285,18 @@ function LigneFilm({ film, listes, onAVoir, onPasInteresse, onDejaVu, onOuvrirDe
   );
 }
 
-const pillBtn = {
+const miniVoteBtn = {
+  width: "38px",
+  height: "38px",
+  borderRadius: "50%",
+  border: "none",
+  color: "#fff",
   display: "inline-flex",
   alignItems: "center",
-  gap: "5px",
-  background: "transparent",
-  border: "1px solid",
-  borderRadius: "var(--r-lg)",
-  padding: "6px 11px",
-  minHeight: "34px",
-  fontSize: "var(--t-xs)",
-  fontWeight: "600",
+  justifyContent: "center",
   cursor: "pointer",
-  transition: "opacity 0.15s",
+  flexShrink: 0,
+  WebkitTapHighlightColor: "transparent",
 };
 
 /* ── Composant principal Recherche ── */

@@ -5,9 +5,15 @@ import { IconeRecherche, IconeInfo, IconeCoeur, IconeOeil, IconeCroix, IconeCorb
    ici le geste qu'on a fait sur la carte. « Déjà vu » affichait une coche,
    alors que le geste est l'œil. */
 const ONGLETS = [
-  { key: "aVoir",        label: "À voir",   Icone: IconeCoeur },
-  { key: "dejavu",       label: "Déjà vu",  Icone: IconeOeil  },
-  { key: "pasInteresse", label: "Ignorés",  Icone: IconeCroix },
+  { key: "aVoir",        label: "À voir",  Icone: IconeCoeur, couleur: "var(--green-txt)" },
+  { key: "dejavu",       label: "Déjà vu", Icone: IconeOeil,  couleur: "var(--blue-txt)"  },
+  { key: "pasInteresse", label: "Ignorés", Icone: IconeCroix, couleur: "var(--red-txt)"   },
+];
+
+const TRIS_LISTE = [
+  { key: "recents", label: "Récents"     },
+  { key: "note",    label: "Mieux notés" },
+  { key: "annee",   label: "Année"       },
 ];
 
 const TMDB_KEY = process.env.REACT_APP_TMDB_KEY;
@@ -41,7 +47,7 @@ function FilmDetail({ film, ongletActif, onDeplacer, onSupprimer, onFermer }) {
       <div style={{
         width: "100%", maxWidth: "480px",
         background: "var(--surface)", borderRadius: "22px 22px 0 0",
-        padding: "24px 20px 36px",
+        padding: "24px 20px calc(28px + env(safe-area-inset-bottom))",
         boxShadow: "0 -8px 40px rgba(0,0,0,0.5)",
         maxHeight: "88vh", overflowY: "auto",
         animation: "slideUp 0.22s cubic-bezier(0.4,0,0.2,1)",
@@ -105,7 +111,7 @@ function FilmDetail({ film, ongletActif, onDeplacer, onSupprimer, onFermer }) {
                 display: "flex", alignItems: "center", gap: "10px",
               }}
             >
-              <o.Icone taille={17} />
+              <span style={{ color: o.couleur, display: "inline-flex" }}><o.Icone taille={17} /></span>
               <span>{o.label}</span>
             </button>
           ))}
@@ -132,6 +138,7 @@ function FilmDetail({ film, ongletActif, onDeplacer, onSupprimer, onFermer }) {
 function MesFilms({ listes, onDeplacer, onSupprimer, isGuest, retourEnfantRef }) {
   const [ongletActif, setOngletActif] = useState("aVoir");
   const [recherche, setRecherche]     = useState("");
+  const [tri, setTri]                 = useState("recents");
   const [filmDetail, setFilmDetail]   = useState(null);
 
   useEffect(() => {
@@ -146,9 +153,16 @@ function MesFilms({ listes, onDeplacer, onSupprimer, isGuest, retourEnfantRef })
     };
   }, [filmDetail, retourEnfantRef]);
 
-  const films = (listes[ongletActif] || []).filter(f =>
-    f.title.toLowerCase().includes(recherche.toLowerCase())
-  );
+  // Plus récents en premier par défaut (les derniers swipes sont ajoutés en fin de tableau).
+  const filmsFiltres = [...(listes[ongletActif] || [])]
+    .reverse()
+    .filter(f => f.title.toLowerCase().includes(recherche.toLowerCase()));
+
+  const films = tri === "note"
+    ? [...filmsFiltres].sort((a, b) => (b.vote_average || 0) - (a.vote_average || 0))
+    : tri === "annee"
+      ? [...filmsFiltres].sort((a, b) => Number((b.release_date || "0").slice(0, 4)) - Number((a.release_date || "0").slice(0, 4)))
+      : filmsFiltres;
 
   return (
     <div style={{ width: "100%" }}>
@@ -216,7 +230,9 @@ function MesFilms({ listes, onDeplacer, onSupprimer, isGuest, retourEnfantRef })
                 lineHeight: 1.2,
               }}
             >
-              <o.Icone taille={17} />
+              <span style={{ color: actif ? o.couleur : "var(--text-3)", display: "inline-flex" }}>
+                <o.Icone taille={17} />
+              </span>
               <span>{o.label}</span>
               <span style={{ fontSize: "var(--t-xs)", opacity: 0.9, fontWeight: "400" }}>
                 {listes[o.key].length}
@@ -227,7 +243,7 @@ function MesFilms({ listes, onDeplacer, onSupprimer, isGuest, retourEnfantRef })
       </div>
 
       {/* Barre de recherche */}
-      <div style={{ position: "relative", display: "flex", alignItems: "center", marginBottom: "16px" }}>
+      <div style={{ position: "relative", display: "flex", alignItems: "center", marginBottom: "10px" }}>
       <span style={{
         position: "absolute", left: "13px", display: "flex",
         color: "var(--text-3)", pointerEvents: "none",
@@ -247,6 +263,35 @@ function MesFilms({ listes, onDeplacer, onSupprimer, isGuest, retourEnfantRef })
         }}
       />
       </div>
+
+      {/* Tri rapide */}
+      {listes[ongletActif].length > 1 && (
+        <div role="group" aria-label="Trier la liste" style={{ display: "flex", gap: "6px", marginBottom: "16px", flexWrap: "wrap" }}>
+          {TRIS_LISTE.map(t => {
+            const actif = tri === t.key;
+            return (
+              <button
+                key={t.key}
+                type="button"
+                aria-pressed={actif}
+                onClick={() => setTri(t.key)}
+                style={{
+                  background: actif ? "var(--accent-doux)" : "transparent",
+                  color: actif ? "var(--accent-txt)" : "var(--text-3)",
+                  border: `1px solid ${actif ? "rgb(var(--accent-rvb) / 0.35)" : "var(--border)"}`,
+                  borderRadius: "var(--r-pill)",
+                  padding: "6px 13px",
+                  fontSize: "var(--t-xs)",
+                  fontWeight: actif ? "700" : "500",
+                  cursor: "pointer",
+                }}
+              >
+                {t.label}
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {/* Grille d'affiches */}
       {films.length === 0 ? (

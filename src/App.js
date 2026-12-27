@@ -652,6 +652,8 @@ function App() {
         onOnglet={setOnglet}
         isGuest={isGuest}
         onSeConnecter={ouvrirConnexion}
+        username={username}
+        totalSwipes={listes.aVoir.length + listes.dejavu.length + listes.pasInteresse.length}
       />
 
       {/* ── Sidebar desktop ── */}
@@ -734,13 +736,20 @@ function App() {
               </>
             ) : (
               <>
-                {/* Logo + nom centré sur l'écran */}
-                <button onClick={() => setOnglet("swipe")} aria-label="Accueil"
-                  style={{ background: "none", border: "none", cursor: "pointer", padding: "0 8px",
-                           display: "flex", alignItems: "center", minHeight: "var(--touch)",
-                           position: "absolute", left: "50%", top: "50%", transform: "translate(-50%, -50%)" }}>
-                  <Logo hauteur={30} />
+                {/* Logo à gauche (retour rapide vers Découvrir) + titre de l'écran centré */}
+                <button onClick={() => setOnglet("swipe")} aria-label="Retour à Découvrir"
+                  style={{ background: "none", border: "none", cursor: "pointer", padding: 0, flexShrink: 0,
+                           display: "flex", alignItems: "center", justifyContent: "center",
+                           minHeight: "var(--touch)", minWidth: "var(--touch)" }}>
+                  <img src="/logo_swochi.svg" alt="Swochi" style={{ height: "30px" }} />
                 </button>
+                <h1 style={{
+                  margin: 0, fontSize: "var(--t-lg)", fontWeight: "800", color: "var(--text)",
+                  position: "absolute", left: "50%", top: "50%", transform: "translate(-50%, -50%)",
+                  whiteSpace: "nowrap",
+                }}>
+                  {NAV_ITEMS.find(n => n.key === onglet)?.label || "Swochi"}
+                </h1>
                 <div style={{ flex: 1 }} />
               </>
             )}

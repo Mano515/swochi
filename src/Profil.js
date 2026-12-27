@@ -103,20 +103,6 @@ function Profil({ username, user, listes: listesBrut, genres = [], isGuest, onSe
       {/* Portrait de goûts */}
       <PortraitCard portrait={portrait(listes.aVoir, genres)} />
 
-      {/* Info compte */}
-      <div style={{
-        background: "var(--surface)", borderRadius: "var(--r-lg)", padding: "22px 20px",
-        border: "1px solid var(--border)", boxShadow: "var(--shadow-sm)",
-        display: "flex", flexDirection: "column", gap: "14px",
-      }}>
-        <p style={{ margin: "0 0 4px", color: "var(--text-3)", fontSize: "var(--t-xs)", fontWeight: "700", letterSpacing: "1.2px", textTransform: "uppercase" }}>
-          Mon compte
-        </p>
-        <InfoLigne label="Pseudo" valeur={`@${username}`} />
-        <div style={{ height: "1px", background: "var(--divider)" }} />
-        <InfoLigne label="Email" valeur={user?.email} />
-      </div>
-
     </div>
   );
 }
@@ -134,7 +120,7 @@ function StatsCard({ label, totalSwipes, listes }) {
         <StatItem valeur={totalSwipes}                label="Swipés" />
         <StatItem valeur={listes.aVoir.length}        label="À voir"   couleur="var(--green-txt)" />
         <StatItem valeur={listes.dejavu.length}       label="Déjà vu"  couleur="var(--blue-txt)" />
-        <StatItem valeur={listes.pasInteresse.length} label="Skippés"  couleur="var(--red-txt)" />
+        <StatItem valeur={listes.pasInteresse.length} label="Ignorés"  couleur="var(--red-txt)" />
       </div>
     </div>
   );
@@ -197,15 +183,6 @@ function StatItem({ valeur, label, couleur = "var(--text)" }) {
     <div>
       <p style={{ margin: "0 0 4px", fontSize: "var(--t-xl)", fontWeight: "700", color: couleur }}>{valeur}</p>
       <p style={{ margin: 0, fontSize: "var(--t-xs)", color: "var(--text-3)" }}>{label}</p>
-    </div>
-  );
-}
-
-function InfoLigne({ label, valeur }) {
-  return (
-    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "12px" }}>
-      <span style={{ color: "var(--text-3)", fontSize: "var(--t-sm)" }}>{label}</span>
-      <span style={{ color: "var(--text-2)", fontSize: "var(--t-sm)", fontWeight: "500", textAlign: "right", wordBreak: "break-all" }}>{valeur}</span>
     </div>
   );
 }

@@ -7,7 +7,7 @@
 ══════════════════════════════════════════════════ */
 
 import { useEffect, useRef } from "react";
-import { Capacitor } from "@capacitor/core";
+import { Capacitor, registerPlugin } from "@capacitor/core";
 import { App as AppNatif } from "@capacitor/app";
 import { SplashScreen } from "@capacitor/splash-screen";
 import { StatusBar, Style } from "@capacitor/status-bar";
@@ -15,31 +15,39 @@ import { Haptics, ImpactStyle } from "@capacitor/haptics";
 
 export const estNatif = Capacitor.isNativePlatform();
 
-// Couleurs des barres système — alignées sur --bg dans index.css
+const SystemBars = registerPlugin("SystemBars");
+
+// Couleurs des barres système, alignées sur --bg dans index.css
 const COULEUR_BARRE = { dark: "#15181d", light: "#f2f2f7" };
 
 let dernierTheme = "dark";
 
-/** Aligne la barre de statut (fond + icônes) sur le thème courant. */
+/** Aligne les deux barres système (statut en haut + navigation en bas) sur le thème courant. */
 export async function synchroniserBarreStatut(theme) {
   dernierTheme = theme || dernierTheme;
   if (!estNatif) return;
+  const estClair = dernierTheme === "light";
   try {
-    // Style.Light = icônes sombres (fond clair), Style.Dark = icônes claires.
-    await StatusBar.setStyle({ style: dernierTheme === "light" ? Style.Light : Style.Dark });
+    await StatusBar.setStyle({ style: estClair ? Style.Light : Style.Dark });
     await StatusBar.setBackgroundColor({ color: COULEUR_BARRE[dernierTheme] || COULEUR_BARRE.dark });
   } catch {
     // Barre indisponible (vieux Android, mode immersif) : sans gravité.
   }
+  try {
+    await SystemBars.setTheme({ light: estClair });
+  } catch {
+    // Repli silencieux hors Android natif.
+  }
 }
 
-/** Masque le splash natif puis réapplique le style de barre de statut :
-    sur Android 15 / One UI, la fermeture du splash réinitialise le style
-    de la barre sur la valeur de capacitor.config.json ("DARK"). */
+/** Masque le splash natif puis réapplique le style des barres système :
+    sur Android 15 / One UI, la fermeture animée du splash réinitialise le
+    style des barres sur la valeur initiale de capacitor.config.json. */
 export async function masquerSplash() {
   if (!estNatif) return;
   try { await SplashScreen.hide(); } catch { /* déjà masqué */ }
   await synchroniserBarreStatut(dernierTheme);
+  setTimeout(() => { synchroniserBarreStatut(dernierTheme); }, 350);
 }
 
 /**
@@ -70,12 +78,21 @@ export function useBoutonRetour(resoudre) {
 
     AppNatif.addListener("resume", () => {
       synchroniserBarreStatut(dernierTheme);
+      setTimeout(() => { synchroniserBarreStatut(dernierTheme); }, 250);
     }).then(l => {
       listenerReprise = l;
       if (!monte) l.remove();
     });
 
-    return () => { monte = false; listenerRetour?.remove(); listenerReprise?.remove(); };
+    const onFocus = () => synchroniserBarreStatut(dernierTheme);
+    window.addEventListener("focus", onFocus);
+
+    return () => {
+      monte = false;
+      window.removeEventListener("focus", onFocus);
+      listenerRetour?.remove();
+      listenerReprise?.remove();
+    };
   }, []);
 }
 
