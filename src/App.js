@@ -896,14 +896,15 @@ function App() {
                 </button>
                 <button onClick={() => setRechercheOuverte(true)} aria-label="Rechercher un film ou une série"
                   style={{
-                    flex: 1, display: "flex", alignItems: "center", gap: "8px",
+                    flex: 1, minWidth: 0, overflow: "hidden",
+                    display: "flex", alignItems: "center", gap: "8px",
                     background: "var(--surface-2)", border: "1.5px solid var(--border-2)",
                     borderRadius: "var(--r-sm)", padding: "0 13px", cursor: "pointer",
                     minHeight: "var(--touch)",
                     color: "var(--text-3)", fontSize: "var(--t-sm)", fontFamily: "inherit",
                   }}>
-                  <IconeRecherche taille={16} />
-                  <span style={{ flex: 1, textAlign: "left", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>Rechercher un film, une série…</span>
+                  <span style={{ display: "inline-flex", flexShrink: 0 }}><IconeRecherche taille={16} /></span>
+                  <span style={{ flex: 1, minWidth: 0, textAlign: "left", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>Rechercher un titre…</span>
                 </button>
               </>
             ) : (
