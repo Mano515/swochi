@@ -100,6 +100,11 @@
 
   --surface-glass:   rgba(30,34,42,0.78);
   --surface2-glass:  rgba(38,43,52,0.78);
+  --dock-bg:         rgba(30,34,42,0.88);
+  --dock-border:     rgba(255,255,255,0.11);
+  --dock-shadow:     0 12px 34px rgba(0,0,0,0.52), inset 0 1px 0 rgba(255,255,255,0.08);
+  --dock-hover:      rgba(255,255,255,0.07);
+  --dock-disabled:   rgba(255,255,255,0.26);
 
   /* ── Typographie ──────────────────────────────────
      Échelle de ratio ~1.2. Le corps de texte monte à
@@ -187,6 +192,11 @@
 
   --surface-glass:   rgba(255,255,255,0.72);
   --surface2-glass:  rgba(247,247,250,0.72);
+  --dock-bg:         rgba(255,255,255,0.92);
+  --dock-border:     rgba(15,23,42,0.07);
+  --dock-shadow:     0 10px 28px rgba(15,23,42,0.11), inset 0 1px 0 rgba(255,255,255,0.95);
+  --dock-hover:      rgba(15,23,42,0.05);
+  --dock-disabled:   rgba(15,23,42,0.24);
 }
 
 /* ── Reset ───────────────────────────────────────── */
@@ -543,26 +553,29 @@ code {
   .onglet-content { padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
 }
 
-/* ── Boutons d'action du swipe ─────────────────────
-   Cercles pleins avec ombre portée et réponse au
-   toucher. Le ♥ est volontairement plus gros : c'est
-   l'action principale, elle doit se viser au pouce
-   sans regarder.
-──────────────────────────────────────────────────── */
-/* Rangée de quatre, régulièrement espacée et centrée. Annuler se lit comme
-   secondaire par son style — transparent, plus petit — et non par sa place :
-   l'ancrer à droite entrait en collision avec le bouton principal. */
+/* ── Boutons d'action du swipe : Dock Flottant Verre (Proposition C) ───────
+   Une pilule translucide unifie les 5 actions : Filtres et Annuler s'y fondent
+   discrètement, tandis que les 3 votes (Passer, Déjà vu, À voir) partagent le
+   même langage en dégradé plein avec icône blanche et halo coloré.
+──────────────────────────────────────────────────────────────────────────── */
 .actions-row {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: clamp(6px, 2.5vw, 14px);
-  width: 100%;
+  gap: clamp(6px, 2.4vw, 12px);
+  padding: 8px 12px;
+  border-radius: var(--r-pill);
+  background: var(--dock-bg);
+  border: 1px solid var(--dock-border);
+  box-shadow: var(--dock-shadow);
+  backdrop-filter: blur(18px) saturate(1.4);
+  -webkit-backdrop-filter: blur(18px) saturate(1.4);
+  max-width: 100%;
 }
 
 .action-btn {
-  width: 62px;
-  height: 62px;
+  width: 56px;
+  height: 56px;
   border: none;
   border-radius: 50%;
   display: flex;
@@ -572,31 +585,34 @@ code {
   cursor: pointer;
   flex-shrink: 0;
   -webkit-tap-highlight-color: transparent;
-  transition: transform 0.13s cubic-bezier(0.34, 1.56, 0.64, 1), filter 0.15s;
+  transition: transform 0.14s cubic-bezier(0.34, 1.56, 0.64, 1), background-color 0.15s, box-shadow 0.18s;
 }
-.action-btn:active { transform: scale(0.87); }
+.action-btn:active:not(:disabled) { transform: scale(0.87); }
 
 .action-btn--pass {
-  background: var(--surface-2);
-  color: #ff5a5a;
-  box-shadow: 0 4px 16px rgba(0,0,0,0.4), inset 0 0 0 2px rgba(239,68,68,0.55);
+  width: 56px;
+  height: 56px;
+  background: linear-gradient(145deg, #ff6467, #dc2626);
+  color: #fff;
+  box-shadow: 0 6px 18px rgba(239,68,68,0.36), inset 0 1px 0 rgba(255,255,255,0.26);
 }
 
 .action-btn--seen {
-  width: 54px;
-  height: 54px;
-  background: var(--surface-2);
-  color: #5aa2ff;
-  box-shadow: 0 4px 14px rgba(0,0,0,0.35), inset 0 0 0 2px rgb(var(--accent-rvb) / 0.55);
+  width: 52px;
+  height: 52px;
+  background: linear-gradient(145deg, #4f95ff, #2563eb);
+  color: #fff;
+  box-shadow: 0 6px 16px rgba(37,99,235,0.36), inset 0 1px 0 rgba(255,255,255,0.26);
 }
 
-/* Action principale : pleine, colorée, la plus grande cible */
+/* Action principale : plus grande, déborde légèrement en hauteur du dock */
 .action-btn--like {
-  width: 74px;
-  height: 74px;
-  background: linear-gradient(145deg, #26d366, #14a04b);
+  width: 68px;
+  height: 68px;
+  margin: -6px 0;
+  background: linear-gradient(145deg, #28db6b, #14a04b);
   color: #fff;
-  box-shadow: 0 8px 24px rgba(34,197,94,0.42), 0 2px 6px rgba(0,0,0,0.35);
+  box-shadow: 0 8px 22px rgba(34,197,94,0.44), inset 0 1px 0 rgba(255,255,255,0.28);
 }
 
 .action-btn--undo {
@@ -604,11 +620,10 @@ code {
   height: var(--touch);
   background: transparent;
   color: var(--amber-txt);
-  box-shadow: inset 0 0 0 2px rgba(245,158,11,0.6);
 }
+.action-btn--undo:hover:not(:disabled) { background: var(--dock-hover); }
 .action-btn--undo:disabled {
-  color: var(--text-5);
-  box-shadow: inset 0 0 0 2px var(--text-5);
+  color: var(--dock-disabled);
   cursor: default;
   transform: none;
 }
@@ -646,14 +661,14 @@ h1, h2, h3 {
   position: relative;
   width: var(--touch);
   height: var(--touch);
-  background: var(--surface-2);
+  background: transparent;
   color: var(--text-2);
-  box-shadow: inset 0 0 0 2px var(--border-2), 0 2px 8px rgba(0,0,0,0.25);
 }
+.action-btn--filtres:hover { background: var(--dock-hover); }
 .action-btn--filtres-actif {
-  background: var(--accent);
+  background: linear-gradient(145deg, #4f95ff, #1d5ce0);
   color: #fff;
-  box-shadow: 0 4px 16px rgb(var(--accent-rvb) / 0.45);
+  box-shadow: 0 4px 14px rgb(var(--accent-rvb) / 0.42), inset 0 1px 0 rgba(255,255,255,0.26);
 }
 
 .action-btn-badge {
@@ -670,15 +685,15 @@ h1, h2, h3 {
   font-weight: 800;
   line-height: 20px;
   text-align: center;
-  box-shadow: 0 0 0 2px var(--bg);
+  box-shadow: 0 0 0 2.5px var(--bg);
 }
 
-/* Cinq boutons dans la rangée : sur écran étroit on réduit les plus grands
-   tout en gardant les cibles secondaires à 48 px minimum. */
+/* Cinq boutons dans le dock : sur écran très étroit on garde 48 px minimum. */
 @media (max-width: 380px) {
-  .action-btn--pass    { width: 56px; height: 56px; }
+  .actions-row         { padding: 7px 10px; gap: 6px; }
+  .action-btn--pass    { width: 52px; height: 52px; }
   .action-btn--seen    { width: 48px; height: 48px; }
-  .action-btn--like    { width: 66px; height: 66px; }
+  .action-btn--like    { width: 62px; height: 62px; }
   .action-btn--undo,
   .action-btn--filtres { width: var(--touch); height: var(--touch); }
 }
