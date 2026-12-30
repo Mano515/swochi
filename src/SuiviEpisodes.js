@@ -95,7 +95,7 @@ export default function SuiviEpisodes({ serie, details }) {
 
       {propose && (
         <div role="status" className="suivi-propose">
-          <p>{propose.n > 1 ? `Marquer aussi les ${propose.n} épisodes précédents ?` : "Marquer aussi l'épisode précédent ?"}</p>
+          <p>{propose.n > 1 ? `Marquer aussi les ${propose.n} épisodes précédents\u00a0?` : "Marquer aussi l'épisode précédent\u00a0?"}</p>
           <div>
             <button type="button" className="suivi-btn suivi-btn--plein" disabled={occupe} onClick={marquerAvant}>Oui, déjà vus</button>
             <button type="button" className="suivi-btn" onClick={() => setPropose(null)}>Non</button>

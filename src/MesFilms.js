@@ -1,6 +1,9 @@
-import { useState } from "react";
+import { memo, useCallback, useMemo, useState } from "react";
 import { IconeRecherche, IconeInfo, IconeCoeur, IconePlay, IconeOeil, IconeCroix, IconeCorbeille, IconeDe } from "./Icones";
-import { cleMedia, typeDe } from "./filtres";
+import { ANNEE_MAX, ANNEE_MIN, DUREE_MAX, PLATEFORMES, cleMedia, typeDe } from "./filtres";
+import { formaterDuree } from "./PanneauFiltres";
+import PanneauFiltresListe, { EtatMeta } from "./PanneauFiltresListe";
+import { FILTRES_LISTE_DEFAUT, correspondListe, filtreSurMeta, nbFiltresListe, useMetaListes } from "./metaListes";
 import FicheFilm from "./FicheFilm";
 import { vibrer } from "./native";
 import { ChampDate } from "./SuiviEpisodes";
@@ -145,7 +148,36 @@ function ActionsFilm({ film, ongletActif, onDeplacer, onSupprimer, onNoter, onFe
   );
 }
 
-function MesFilms({ listes, onDeplacer, onSupprimer, onNoter, isGuest, retourEnfantRef }) {
+/* Pastilles des filtres actifs : [libellé, filtres sans ce critère] */
+function pucesActives(f, genres) {
+  const sans = (champ, v) => ({ ...f, [champ]: f[champ].filter(x => x !== v) });
+  const d = FILTRES_LISTE_DEFAUT;
+  return [
+    ...f.plateformes.map(id => [PLATEFORMES.find(p => p.id === id)?.nom, sans("plateformes", id)]),
+    ...f.realisateurs.map(n => [n, sans("realisateurs", n)]),
+    ...f.genres.map(id => [genres.find(g => g.id === id)?.name || "Genre", sans("genres", id)]),
+    ...f.avis.map(k => [AVIS_OPTIONS.find(a => a.key === k)?.label, sans("avis", k)]),
+    ...(f.annees[0] !== ANNEE_MIN || f.annees[1] !== ANNEE_MAX ? [[`${f.annees[0]} - ${f.annees[1]}`, { ...f, annees: d.annees }]] : []),
+    ...(f.noteMin > 0 ? [[`★ ${f.noteMin.toFixed(1)}+`, { ...f, noteMin: 0 }]] : []),
+    ...(f.duree[0] !== 0 || f.duree[1] !== DUREE_MAX ? [[`${formaterDuree(f.duree[0])} - ${formaterDuree(f.duree[1])}`, { ...f, duree: d.duree }]] : []),
+  ];
+}
+
+const LISTE_VIDE = [];
+const METAS_VIDES = {};
+
+/* D'anciennes listes contiennent des doublons : deux affiches de même clé
+   resteraient à l'écran en changeant de liste. On garde la plus récente. */
+function sansDoublons(films) {
+  const parCle = new Map();
+  for (const f of films) { parCle.delete(cleMedia(f)); parCle.set(cleMedia(f), f); }
+  return parCle.size === films.length ? films : [...parCle.values()];
+}
+
+function MesFilms({ listes: listesBrutes, genres = LISTE_VIDE, onDeplacer, onSupprimer, onNoter, isGuest, retourEnfantRef }) {
+  const listes = useMemo(
+    () => Object.fromEntries(ONGLETS.map(o => [o.key, sansDoublons(listesBrutes[o.key] || LISTE_VIDE)])),
+    [listesBrutes]);
   const [ongletActif, setOngletActif]     = useState("aVoir");
   const [filtreMedia, setFiltreMedia]     = useState("all");
   const [recherche, setRecherche]         = useState("");
@@ -153,21 +185,43 @@ function MesFilms({ listes, onDeplacer, onSupprimer, onNoter, isGuest, retourEnf
   const [filmDetailCle, setFilmDetailCle] = useState(null);
   const [filmTire, setFilmTire]           = useState(null);
 
-  const listeOnglet = listes[ongletActif] || [];
+  const [filtresBruts, setFiltresBruts]   = useState(FILTRES_LISTE_DEFAUT);
+  const [panneauOuvert, setPanneauOuvert] = useState(false);
+  const fermerPanneau = useCallback(() => setPanneauOuvert(false), []);
+
+  const listeOnglet = listes[ongletActif] || LISTE_VIDE;
+  const avecAvis = ongletActif === "dejavu" || ongletActif === "enCours";
+  // L'avis n'existe que sur les titres vus : ce critère ne suit pas dans les autres listes.
+  const filtres = useMemo(() => (avecAvis ? filtresBruts : { ...filtresBruts, avis: LISTE_VIDE }), [avecAvis, filtresBruts]);
+  const nbFiltres = nbFiltresListe(filtres);
+  const titresDuType = useMemo(
+    () => listeOnglet.filter(f => filtreMedia === "all" || typeDe(f) === filtreMedia),
+    [listeOnglet, filtreMedia]);
+  const { metas, etat, reessayer } = useMetaListes(titresDuType, panneauOuvert || filtreSurMeta(filtres));
+
+  function changerFiltres(f) {
+    setFiltresBruts(f);
+    setFilmTire(null);
+  }
+
+  // Pendant la lecture des infos TMDB, la liste n'est recalculée que si un filtre en dépend
+  // (genres : les titres ignorés n'ont pas les leurs en base).
+  const metasUtiles = filtreSurMeta(filtres) || filtres.genres.length > 0 ? metas : METAS_VIDES;
 
   // Plus récents en premier par défaut (les derniers swipes sont ajoutés en fin de tableau).
-  const filmsFiltres = [...listeOnglet]
-    .reverse()
-    .filter(f => filtreMedia === "all" || typeDe(f) === filtreMedia)
-    .filter(f => (f.title || "").toLowerCase().includes(recherche.toLowerCase()));
+  const films = useMemo(() => {
+    const filmsFiltres = [...titresDuType]
+      .reverse()
+      .filter(f => nbFiltres === 0 || correspondListe(f, metasUtiles[cleMedia(f)], filtres))
+      .filter(f => (f.title || "").toLowerCase().includes(recherche.toLowerCase()));
 
-  const films = tri === "note"
-    ? [...filmsFiltres].sort((a, b) => (b.vote_average || 0) - (a.vote_average || 0))
-    : tri === "annee"
-      ? [...filmsFiltres].sort((a, b) => Number((b.release_date || "0").slice(0, 4)) - Number((a.release_date || "0").slice(0, 4)))
-      : filmsFiltres;
+    return tri === "note"
+      ? [...filmsFiltres].sort((a, b) => (b.vote_average || 0) - (a.vote_average || 0))
+      : tri === "annee"
+        ? [...filmsFiltres].sort((a, b) => Number((b.release_date || "0").slice(0, 4)) - Number((a.release_date || "0").slice(0, 4)))
+        : filmsFiltres;
+  }, [titresDuType, nbFiltres, metasUtiles, filtres, recherche, tri]);
 
-  // On retrouve l'objet à jour dans la liste (pour que le clic sur un avis reflète l'état immédiatement).
   // Cocher un épisode peut déplacer la série dans « En cours » : la fiche reste ouverte.
   const ongletDetail = filmDetailCle
     ? [ongletActif, ...ONGLETS.map(o => o.key)].find(k => (listes[k] || []).some(f => cleMedia(f) === filmDetailCle))
@@ -409,6 +463,42 @@ function MesFilms({ listes, onDeplacer, onSupprimer, onNoter, isGuest, retourEnf
         />
       </div>
 
+      {/* Filtres : plateforme, réalisateur, genre… */}
+      {listeOnglet.length > 0 && (
+        <div className="filtre-barre">
+          <button type="button" className={`suivi-btn${nbFiltres > 0 ? " suivi-btn--plein" : ""}`}
+            onClick={() => { vibrer("leger"); setPanneauOuvert(true); }}>
+            {nbFiltres > 0 ? `Filtres (${nbFiltres})` : "Filtres"}
+          </button>
+          {pucesActives(filtres, genres).map(([label, suite]) => (
+            <button key={label} type="button" className="filtre-puce" aria-label={`Retirer le filtre ${label}`}
+              onClick={() => { vibrer("leger"); changerFiltres(suite); }}>
+              {label} <IconeCroix taille={12} />
+            </button>
+          ))}
+          {nbFiltres > 0 && (
+            <span role="status" style={{ fontSize: "var(--t-sm)", color: "var(--text-2)" }}>{films.length} sur {titresDuType.length}</span>
+          )}
+        </div>
+      )}
+      {!panneauOuvert && filtreSurMeta(filtres) && <EtatMeta etat={etat} onReessayer={reessayer} />}
+      {panneauOuvert && (
+        <PanneauFiltresListe
+          films={titresDuType}
+          metas={metas}
+          etat={etat}
+          onReessayer={reessayer}
+          filtres={filtres}
+          onChange={changerFiltres}
+          nbResultats={films.length}
+          genres={genres}
+          avisOptions={avecAvis ? AVIS_OPTIONS : null}
+          avecSeries={filtreMedia !== "movie"}
+          onFermer={fermerPanneau}
+          retourEnfantRef={retourEnfantRef}
+        />
+      )}
+
       {/* Tri rapide */}
       {listeOnglet.length > 1 && (
         <div role="group" aria-label="Trier la liste" style={{ display: "flex", gap: "6px", marginBottom: "16px", flexWrap: "wrap" }}>
@@ -443,6 +533,8 @@ function MesFilms({ listes, onDeplacer, onSupprimer, onNoter, isGuest, retourEnf
         <p style={{ color: "var(--text-3)", textAlign: "center", fontSize: "var(--t-sm)", paddingTop: "24px" }}>
           {recherche
             ? "Aucun résultat"
+            : nbFiltres > 0
+              ? "Aucun titre ne correspond à ces filtres"
             : filtreMedia === "tv"
               ? "Aucune série dans cette liste"
               : filtreMedia === "movie"
@@ -450,84 +542,91 @@ function MesFilms({ listes, onDeplacer, onSupprimer, onNoter, isGuest, retourEnf
                 : "Aucun titre dans cette liste"}
         </p>
       ) : (
-        <div style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(auto-fill, minmax(100px, 1fr))",
-          gap: "12px",
-        }}>
-          {films.map(film => {
-            const estSerie = typeDe(film) === "tv";
-            return (
-              <button
-                key={cleMedia(film)}
-                onClick={() => setFilmDetailCle(cleMedia(film))}
-                aria-label={`Voir les détails de ${film.title}`}
-                style={{
-                  background: "none", border: "none", padding: 0,
-                  cursor: "pointer", textAlign: "left",
-                  display: "flex", flexDirection: "column", gap: "6px",
-                }}
-              >
-                <div style={{ position: "relative", width: "100%" }}>
-                  {film.poster_path ? (
-                    <img
-                      src={`https://image.tmdb.org/t/p/w185${film.poster_path}`}
-                      alt={`Affiche de ${film.title}`}
-                      style={{
-                        width: "100%", aspectRatio: "2/3", objectFit: "cover",
-                        borderRadius: "var(--r-sm)", display: "block",
-                        boxShadow: "var(--shadow-md)",
-                        transition: "transform 0.15s ease, box-shadow 0.15s ease",
-                      }}
-                      onMouseEnter={e => { e.currentTarget.style.transform = "scale(1.03)"; e.currentTarget.style.boxShadow = "var(--shadow-lg)"; }}
-                      onMouseLeave={e => { e.currentTarget.style.transform = "scale(1)"; e.currentTarget.style.boxShadow = "var(--shadow-md)"; }}
-                    />
-                  ) : (
-                    <div style={{
-                      width: "100%", aspectRatio: "2/3", borderRadius: "var(--r-sm)",
-                      background: "var(--surface-3)", display: "flex", alignItems: "center", justifyContent: "center",
-                      fontSize: "var(--t-2xl)", boxShadow: "var(--shadow-md)",
-                    }}>{estSerie ? "📺" : "🎬"}</div>
-                  )}
-                  {estSerie && filtreMedia === "all" && (
-                    <span aria-hidden="true" style={{
-                      position: "absolute", bottom: "6px", left: "6px",
-                      background: "rgba(15,23,42,0.80)",
-                      backdropFilter: "blur(6px)", WebkitBackdropFilter: "blur(6px)",
-                      color: "#fff", fontSize: "10px", fontWeight: "800",
-                      letterSpacing: "0.05em", textTransform: "uppercase",
-                      borderRadius: "6px", padding: "2px 6px",
-                    }}>
-                      Série
-                    </span>
-                  )}
-                  {(ongletActif === "dejavu" || ongletActif === "enCours") && film.avis && EMOJI_AVIS[film.avis] && (
-                    <span aria-hidden="true" style={{
-                      position: "absolute", top: "6px", right: "6px",
-                      background: "rgba(15,23,42,0.78)",
-                      backdropFilter: "blur(6px)", WebkitBackdropFilter: "blur(6px)",
-                      borderRadius: "50%", width: "26px", height: "26px",
-                      display: "flex", alignItems: "center", justifyContent: "center",
-                      fontSize: "14px", boxShadow: "0 2px 6px rgba(0,0,0,0.4)",
-                    }}>
-                      {EMOJI_AVIS[film.avis]}
-                    </span>
-                  )}
-                </div>
-                <span style={{
-                  fontSize: "var(--t-xs)", fontWeight: "500", color: "var(--text-2)",
-                  lineHeight: 1.3, display: "-webkit-box",
-                  WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden",
-                }}>
-                  {film.title}
-                </span>
-              </button>
-            );
-          })}
-        </div>
+        <Grille films={films} ongletActif={ongletActif} filtreMedia={filtreMedia} onOuvrir={setFilmDetailCle} />
       )}
     </div>
   );
 }
+
+/* Mémorisée : des centaines d'affiches à ne pas redessiner pour rien. */
+const Grille = memo(function Grille({ films, ongletActif, filtreMedia, onOuvrir }) {
+  return (
+    <div style={{
+      display: "grid",
+      gridTemplateColumns: "repeat(auto-fill, minmax(100px, 1fr))",
+      gap: "12px",
+    }}>
+      {films.map(film => {
+        const estSerie = typeDe(film) === "tv";
+        return (
+          <button
+            key={cleMedia(film)}
+            onClick={() => onOuvrir(cleMedia(film))}
+            aria-label={`Voir les détails de ${film.title}`}
+            style={{
+              background: "none", border: "none", padding: 0,
+              cursor: "pointer", textAlign: "left",
+              display: "flex", flexDirection: "column", gap: "6px",
+            }}
+          >
+            <div style={{ position: "relative", width: "100%" }}>
+              {film.poster_path ? (
+                <img
+                  src={`https://image.tmdb.org/t/p/w185${film.poster_path}`}
+                  alt={`Affiche de ${film.title}`}
+                  style={{
+                    width: "100%", aspectRatio: "2/3", objectFit: "cover",
+                    borderRadius: "var(--r-sm)", display: "block",
+                    boxShadow: "var(--shadow-md)",
+                    transition: "transform 0.15s ease, box-shadow 0.15s ease",
+                  }}
+                  onMouseEnter={e => { e.currentTarget.style.transform = "scale(1.03)"; e.currentTarget.style.boxShadow = "var(--shadow-lg)"; }}
+                  onMouseLeave={e => { e.currentTarget.style.transform = "scale(1)"; e.currentTarget.style.boxShadow = "var(--shadow-md)"; }}
+                />
+              ) : (
+                <div style={{
+                  width: "100%", aspectRatio: "2/3", borderRadius: "var(--r-sm)",
+                  background: "var(--surface-3)", display: "flex", alignItems: "center", justifyContent: "center",
+                  fontSize: "var(--t-2xl)", boxShadow: "var(--shadow-md)",
+                }}>{estSerie ? "📺" : "🎬"}</div>
+              )}
+              {estSerie && filtreMedia === "all" && (
+                <span aria-hidden="true" style={{
+                  position: "absolute", bottom: "6px", left: "6px",
+                  background: "rgba(15,23,42,0.80)",
+                  backdropFilter: "blur(6px)", WebkitBackdropFilter: "blur(6px)",
+                  color: "#fff", fontSize: "10px", fontWeight: "800",
+                  letterSpacing: "0.05em", textTransform: "uppercase",
+                  borderRadius: "6px", padding: "2px 6px",
+                }}>
+                  Série
+                </span>
+              )}
+              {(ongletActif === "dejavu" || ongletActif === "enCours") && film.avis && EMOJI_AVIS[film.avis] && (
+                <span aria-hidden="true" style={{
+                  position: "absolute", top: "6px", right: "6px",
+                  background: "rgba(15,23,42,0.78)",
+                  backdropFilter: "blur(6px)", WebkitBackdropFilter: "blur(6px)",
+                  borderRadius: "50%", width: "26px", height: "26px",
+                  display: "flex", alignItems: "center", justifyContent: "center",
+                  fontSize: "14px", boxShadow: "0 2px 6px rgba(0,0,0,0.4)",
+                }}>
+                  {EMOJI_AVIS[film.avis]}
+                </span>
+              )}
+            </div>
+            <span style={{
+              fontSize: "var(--t-xs)", fontWeight: "500", color: "var(--text-2)",
+              lineHeight: 1.3, display: "-webkit-box",
+              WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden",
+            }}>
+              {film.title}
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+});
 
 export default MesFilms;

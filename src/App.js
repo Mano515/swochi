@@ -1149,7 +1149,7 @@ function App() {
           {onglet === "mesfilms" && (
             <div className="onglet-content">
               <ErrorBoundary>
-                <MesFilms listes={listes} onDeplacer={handleDeplacer} onSupprimer={handleSupprimer} onNoter={handleNoter} isGuest={isGuest} retourEnfantRef={retourEnfantRef} />
+                <MesFilms listes={listes} genres={tousGenres} onDeplacer={handleDeplacer} onSupprimer={handleSupprimer} onNoter={handleNoter} isGuest={isGuest} retourEnfantRef={retourEnfantRef} />
               </ErrorBoundary>
             </div>
           )}

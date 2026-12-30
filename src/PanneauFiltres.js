@@ -295,7 +295,7 @@ function PanneauFiltres({ filtres, genres, mediaType = "movie", onAppliquer, onF
 
 // ─── Briques ──────────────────────────────────────────────────────────────────
 
-const RACCOURCIS_ANNEES = [
+export const RACCOURCIS_ANNEES = [
   { label: "2020s",   plage: [2020, ANNEE_MAX] },
   { label: "2010s",   plage: [2010, 2019] },
   { label: "2000s",   plage: [2000, 2009] },
@@ -304,7 +304,7 @@ const RACCOURCIS_ANNEES = [
   { label: "Avant 80", plage: [ANNEE_MIN, 1979] },
 ];
 
-function Section({ titre, aide, valeur, compte, children }) {
+export function Section({ titre, aide, valeur, compte, children }) {
   return (
     <section className="feuille-section">
       <div className="feuille-section-tete">
@@ -320,7 +320,7 @@ function Section({ titre, aide, valeur, compte, children }) {
   );
 }
 
-function Pastille({ actif, petite, onClick, children }) {
+export function Pastille({ actif, petite, onClick, children }) {
   return (
     <button
       type="button"
@@ -336,7 +336,7 @@ function Pastille({ actif, petite, onClick, children }) {
 /* Curseur simple. Un <input type="range"> natif : le navigateur gère le
    toucher, le clavier et le lecteur d'écran mieux que n'importe quel
    remplacement maison. On ne repeint que la piste. */
-function Curseur({ min, max, pas, valeur, onChange, libelle }) {
+export function Curseur({ min, max, pas, valeur, onChange, libelle }) {
   const pct = ((valeur - min) / (max - min)) * 100;
   return (
     <div className="curseur">
@@ -360,7 +360,7 @@ function Curseur({ min, max, pas, valeur, onChange, libelle }) {
    ne reçoit pas les évènements, seules les poignées le font — sans quoi le
    curseur du dessus capterait tous les appuis, y compris ceux destinés à
    l'autre poignée. */
-function CurseurDouble({ min, max, pas, valeurs, onChange, libelle, format }) {
+export function CurseurDouble({ min, max, pas, valeurs, onChange, libelle, format }) {
   const [bas, haut] = valeurs;
   const pctBas  = ((bas - min) / (max - min)) * 100;
   const pctHaut = ((haut - min) / (max - min)) * 100;
@@ -433,7 +433,7 @@ function IconeFiltresGlyphe() {
 
 // ─── Formatage ────────────────────────────────────────────────────────────────
 
-function formaterDuree(minutes) {
+export function formaterDuree(minutes) {
   if (minutes >= DUREE_MAX) return "3h+";
   if (minutes === 0) return "0";
   const h = Math.floor(minutes / 60);
