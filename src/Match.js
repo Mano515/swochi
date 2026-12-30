@@ -3,9 +3,10 @@ import { IconeAmis, IconeBoite, IconeCadenas, IconeCoche, IconeCopier, IconeCroi
 import { cleMedia, typeDe } from "./filtres";
 import FicheFilm from "./FicheFilm";
 import { db } from "./firebase";
+import { lirePartage, majAmis, uidDuPseudo } from "./partage";
 import {
   collection, query, where, getDocs,
-  addDoc, updateDoc, deleteDoc, doc, getDoc,
+  addDoc, updateDoc, deleteDoc, doc,
   serverTimestamp,
 } from "firebase/firestore";
 
@@ -207,13 +208,9 @@ function VueAjouter({ myUid, myUsername, onRetour }) {
       return;
     }
     try {
-      const userSnap = await getDocs(
-        query(collection(db, "users"), where("username", "==", cible))
-      );
-      if (userSnap.empty) { setResultat({ etat: "not_found" }); setLoading(false); return; }
-
-      const cibleDoc = userSnap.docs[0];
-      const cibleUid = cibleDoc.id;
+      // Une barre oblique désignerait un autre chemin Firestore : pseudo impossible.
+      const cibleUid = /^[a-z0-9_]+$/.test(cible) ? await uidDuPseudo(cible) : null;
+      if (!cibleUid) { setResultat({ etat: "not_found" }); setLoading(false); return; }
 
       // Requêtes simples sur un seul champ (règles Firestore OR + queries)
       const [sentSnap, receivedSnap] = await Promise.all([
@@ -249,6 +246,7 @@ function VueAjouter({ myUid, myUsername, onRetour }) {
         status:       "pending",
         createdAt:    serverTimestamp(),
       });
+      await majAmis(myUid).catch(e => console.error("Partage avec l'ami :", e)); // repris au prochain passage sur Amis
       setSuccès(true);
       setResultat(r => ({ ...r, etat: "envoyée" }));
     } catch (e) {
@@ -402,6 +400,7 @@ function VueAjouter({ myUid, myUsername, onRetour }) {
 
 function VueComparer({ ami, listesUser, onRetour, retourEnfantRef }) {
   const [matches, setMatches]         = useState(null);
+  const [indisponible, setIndisponible] = useState(null); // "partage" | "reseau"
   const [filtreMedia, setFiltreMedia] = useState("all");
   const [filmTire, setFilmTire]       = useState(null);
   const [filmDetail, setFilmDetail]   = useState(null);
@@ -411,14 +410,13 @@ function VueComparer({ ami, listesUser, onRetour, retourEnfantRef }) {
   useEffect(() => {
     async function charger() {
       try {
-        const snap = await getDoc(doc(db, "users", ami.uid));
-        if (!snap.exists()) { setMatches([]); setLoading(false); return; }
+        const aVoirAmi = await lirePartage(ami.uid);
+        if (!aVoirAmi) { setIndisponible("partage"); setLoading(false); return; }
         const clesUser     = new Set((listesUser.aVoir || []).map(cleMedia));
-        const aVoirAmi     = snap.data().listes?.aVoir || [];
         const filmsCommuns = aVoirAmi.filter(f => clesUser.has(cleMedia(f)));
         setMatches(filmsCommuns);
       } catch {
-        setMatches([]);
+        setIndisponible("reseau");
       }
       setLoading(false);
     }
@@ -480,7 +478,11 @@ function VueComparer({ ami, listesUser, onRetour, retourEnfantRef }) {
             }}>
               <p style={{ fontSize: "var(--t-2xl)", margin: "0 0 12px" }}>🤷</p>
               <p style={{ color: "var(--text-3)", margin: 0, fontSize: "var(--t-sm)", lineHeight: "1.6" }}>
-                Aucun titre en commun pour l'instant.<br />Swipez plus tous les deux !
+                {indisponible === "partage"
+                  ? <>@{ami.username} doit ouvrir Swochi une fois pour partager sa liste « À voir » avec toi.</>
+                  : indisponible === "reseau"
+                    ? "Impossible de charger sa liste. Vérifie ta connexion puis réessaie."
+                    : <>Aucun titre en commun pour l'instant.<br />Swipez plus tous les deux !</>}
               </p>
             </div>
           ) : (
@@ -654,6 +656,7 @@ function Match({ user, username, listesUser, isGuest, onSeConnecter, retourEnfan
   const chargerAmis = useCallback(async () => {
     if (!user || isGuest) return;
     setChargement(true);
+    majAmis(user.uid).catch(e => console.error("Mise à jour des amis :", e));
     try {
       const [snap1, snap2, snap3] = await Promise.all([
         getDocs(query(collection(db, "friendRequests"),
@@ -684,6 +687,7 @@ function Match({ user, username, listesUser, isGuest, onSeConnecter, retourEnfan
   async function accepterDemande(demande) {
     try {
       await updateDoc(doc(db, "friendRequests", demande.id), { status: "accepted" });
+      await majAmis(user.uid);
       await chargerAmis();
     } catch (e) { console.error(e); }
   }

@@ -3,7 +3,7 @@ import Logo from "./Logo";
 import { useTheme } from "./ThemeContext";
 import { auth, db } from "./firebase";
 import { onAuthStateChanged, signOut } from "firebase/auth";
-import { doc, updateDoc, getDoc, runTransaction } from "firebase/firestore";
+import { doc, getDoc, runTransaction } from "firebase/firestore";
 import MovieCard    from "./MovieCard";
 import Login        from "./Login";
 import Match        from "./Match";
@@ -15,6 +15,7 @@ import Onboarding   from "./Onboarding";
 import ErrorBoundary from "./ErrorBoundary";
 import SplashScreen from "./SplashScreen";
 import Recherche    from "./Recherche";
+import { differences, ecrireAttente, enregistrerListes, lireAttente, preparerPartage, rejouer } from "./partage";
 import Suivi        from "./EcranSuivi";
 import { SuiviContext, jourLocal, useSuivi } from "./suiviDonnees";
 import { useBoutonRetour, vibrer } from "./native";
@@ -219,6 +220,7 @@ function App() {
   const loadingFilmsRef  = useRef(false);     // évite les préchargements concurrents
   const saveEnCoursRef   = useRef(false);     // sérialise les sauvegardes Firestore
   const saveEnAttenteRef = useRef(null);
+  const listesConfirmeesRef = useRef(LISTES_VIDES); // dernier état des listes confirmé par Firestore
 
   function majDejaSwiped(listeCles) {
     dejaSwipedRef.current = new Set(listeCles);
@@ -375,13 +377,21 @@ function App() {
         }
 
         // Compte existant : on fusionne d'éventuels swipes faits en mode invité.
-        const { listes: listesFusionnees, modifie } = fusionnerListes(listesBase, guestListes);
+        // Les modifications restées sans réseau à la dernière fermeture sont rejouées d'abord.
+        const attente = lireAttente(user.uid);
+        const fusion = fusionnerListes(rejouer(listesBase, attente), guestListes);
+        const listesFusionnees = fusion.listes;
+        const modifie = fusion.modifie || attente.length > 0;
         localStorage.removeItem("swochi_guest_listes");
         localStorage.removeItem("swochi_guest_swiped");
         listesInviteRef.current = null;
 
-        if (modifie) {
-          updateDoc(doc(db, "users", user.uid), { listes: compacterListes(listesFusionnees) }).catch(() => {});
+        listesConfirmeesRef.current = listesBase;
+        if (modifie) saveListes(listesFusionnees, user.uid);
+        // `amis` absent : compte d'avant la séparation privé / partagé.
+        if (!snap.data().amis) {
+          preparerPartage(user.uid, snap.data().username, compacterListes(listesFusionnees).aVoir)
+            .catch(e => console.error("Préparation du partage :", e));
         }
 
         const idsDejaSwiped = clesSwipesDe(listesFusionnees);
@@ -534,8 +544,11 @@ function App() {
 
   // ── Sauvegarde Firestore sérialisée (évite qu'un swipe ancien écrase un swipe récent) ──
 
-  async function saveListes(newListes) {
-    if (!user || isGuest) return;
+  // Chaque modification est d'abord notée sur l'appareil : si l'app est fermée
+  // avant le retour du réseau, elle est rejouée au lancement suivant.
+  async function saveListes(newListes, uid = isGuest ? null : user?.uid) {
+    if (!uid) return;
+    ecrireAttente(uid, differences(listesConfirmeesRef.current, newListes));
     saveEnAttenteRef.current = newListes;
     if (saveEnCoursRef.current) return;
     saveEnCoursRef.current = true;
@@ -543,7 +556,9 @@ function App() {
       while (saveEnAttenteRef.current) {
         const aEcrire = saveEnAttenteRef.current;
         saveEnAttenteRef.current = null;
-        await updateDoc(doc(db, "users", user.uid), { listes: compacterListes(aEcrire) });
+        await enregistrerListes(uid, compacterListes(aEcrire), aEcrire.aVoir !== listesConfirmeesRef.current.aVoir);
+        listesConfirmeesRef.current = aEcrire;
+        ecrireAttente(uid, saveEnAttenteRef.current ? differences(aEcrire, saveEnAttenteRef.current) : []);
       }
     } catch (e) {
       console.error("Erreur sauvegarde:", e);
@@ -582,11 +597,14 @@ function App() {
           email: user.email,
           username: pseudo,
           listes: listesInitiales,
+          amis: [],
         });
+        tx.set(doc(db, "partage", user.uid), { aVoir: listesInitiales.aVoir });
       });
       localStorage.removeItem("swochi_guest_listes");
       localStorage.removeItem("swochi_guest_swiped");
       listesInviteRef.current = null;
+      listesConfirmeesRef.current = listesInitiales;
       const idsInit = clesSwipesDe(listesInitiales);
       setListes(listesInitiales);
       majDejaSwiped(idsInit);

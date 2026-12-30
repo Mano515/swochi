@@ -1,0 +1,112 @@
+/* ══════════════════════════════════════════════════
+   Ce qui est privé, ce qui est partagé, ce qui attend le réseau.
+
+   users/{uid}     privé : e-mail, pseudo, toutes les listes, uids des amis
+   partage/{uid}   { aVoir } : lisible par les seuls uids de users/{uid}.amis
+   usernames/{p}   { uid }   : pour retrouver quelqu'un par son pseudo exact
+
+   Les amis sont inscrits par le propriétaire lui-même : les personnes qu'il
+   a invitées et celles dont il a accepté la demande.
+══════════════════════════════════════════════════ */
+
+import { collection, doc, getDoc, getDocs, query, setDoc, updateDoc, where, writeBatch } from "firebase/firestore";
+import { db } from "./firebase";
+import { cleMedia } from "./filtres";
+
+const LISTES = ["aVoir", "enCours", "dejavu", "pasInteresse"];
+
+// ─── Modifications en attente de réseau ───────────────────────────────────────
+
+function placements(listes) {
+  const m = new Map();
+  for (const liste of LISTES) for (const film of listes[liste] || []) m.set(cleMedia(film), { liste, film });
+  return m;
+}
+
+/** Ce qui sépare deux états des listes, titre par titre. `liste: null` = retiré. */
+export function differences(avant, apres) {
+  const a = placements(avant), b = placements(apres), ops = [];
+  for (const [cle, { liste, film }] of b) {
+    const x = a.get(cle);
+    if (!x || x.liste !== liste || x.film.avis !== film.avis) ops.push({ cle, liste, film });
+  }
+  for (const cle of a.keys()) if (!b.has(cle)) ops.push({ cle, liste: null });
+  return ops;
+}
+
+/** Rejoue des modifications sur les listes du compte, sans écraser le reste. */
+export function rejouer(listes, ops) {
+  if (!ops.length) return listes;
+  const touches = new Set(ops.map(o => o.cle));
+  const res = Object.fromEntries(LISTES.map(l => [l, (listes[l] || []).filter(f => !touches.has(cleMedia(f)))]));
+  for (const { liste, film } of ops) if (liste && res[liste]) res[liste].push(film);
+  return res;
+}
+
+const cleAttente = uid => `swochi_listes_attente_${uid}`;
+
+export function lireAttente(uid) {
+  try {
+    const v = JSON.parse(localStorage.getItem(cleAttente(uid)) || "[]");
+    return Array.isArray(v) ? v : [];
+  } catch {
+    return [];
+  }
+}
+
+export function ecrireAttente(uid, ops) {
+  try {
+    if (ops.length) localStorage.setItem(cleAttente(uid), JSON.stringify(ops));
+    else localStorage.removeItem(cleAttente(uid));
+  } catch { /* stockage plein : l'écriture en ligne reste tentée */ }
+}
+
+// ─── Écritures ────────────────────────────────────────────────────────────────
+
+/** Listes privées et copie partagée partent ensemble : jamais l'une sans l'autre. */
+export function enregistrerListes(uid, listes, avecPartage) {
+  const lot = writeBatch(db);
+  lot.update(doc(db, "users", uid), { listes });
+  if (avecPartage) lot.set(doc(db, "partage", uid), { aVoir: listes.aVoir });
+  return lot.commit();
+}
+
+/** Aligne la liste des personnes autorisées à lire mon partage. */
+export async function majAmis(uid) {
+  const demandes = collection(db, "friendRequests");
+  const [envoyees, recues] = await Promise.all([
+    getDocs(query(demandes, where("fromUid", "==", uid))),
+    getDocs(query(demandes, where("toUid", "==", uid), where("status", "==", "accepted"))),
+  ]);
+  const amis = [...new Set([
+    ...envoyees.docs.map(d => d.data().toUid),
+    ...recues.docs.map(d => d.data().fromUid),
+  ])].sort();
+  await updateDoc(doc(db, "users", uid), { amis });
+}
+
+/** Comptes créés avant la séparation : pseudo réservé, partage créé, amis inscrits. */
+export async function preparerPartage(uid, username, aVoir) {
+  const pseudo = doc(db, "usernames", username);
+  if (!(await getDoc(pseudo)).exists()) await setDoc(pseudo, { uid });
+  await setDoc(doc(db, "partage", uid), { aVoir });
+  await majAmis(uid); // en dernier : `amis` marque la préparation comme terminée
+}
+
+// ─── Lectures ─────────────────────────────────────────────────────────────────
+
+export async function uidDuPseudo(pseudo) {
+  const snap = await getDoc(doc(db, "usernames", pseudo));
+  return snap.exists() ? snap.data().uid : null;
+}
+
+/** Liste « À voir » d'un ami, ou null s'il n'a pas encore ouvert la version avec partage. */
+export async function lirePartage(uid) {
+  try {
+    const snap = await getDoc(doc(db, "partage", uid));
+    return snap.exists() ? snap.data().aVoir || [] : null;
+  } catch (e) {
+    if (e?.code === "permission-denied") return null;
+    throw e;
+  }
+}

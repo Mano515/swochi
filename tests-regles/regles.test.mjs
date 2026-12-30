@@ -1,0 +1,104 @@
+/* Règles Firestore, contre l'émulateur local (jamais la production).
+   firebase emulators:exec --only firestore --project demo-swochi "node tests-regles/regles.test.mjs"
+   API REST (lite) : mêmes règles, refus sans nouvelles tentatives.
+   Sur un Windows en français, lancer Java avec JAVA_TOOL_OPTIONS=-Duser.language=en,
+   sinon l'émulateur répond "Internal Server Error" à la place d'un refus. */
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { initializeApp } from "firebase/app";
+import {
+  addDoc, collection, connectFirestoreEmulator, deleteDoc, doc, getDoc, getDocs, getFirestore, query,
+  runTransaction, setDoc, setLogLevel, terminate, updateDoc, where, writeBatch,
+} from "firebase/firestore/lite";
+
+const [hote, port] = (process.env.FIRESTORE_EMULATOR_HOST || "").split(":");
+if (!port) throw new Error("À lancer dans l'émulateur uniquement");
+
+setLogLevel("silent"); // les refus attendus rempliraient la console
+const ouverts = [];
+function client(uid) {
+  const db = getFirestore(initializeApp({ projectId: "demo-swochi", apiKey: "x" }, uid || "anonyme"));
+  connectFirestoreEmulator(db, hote, Number(port), uid ? { mockUserToken: { sub: uid } } : {});
+  ouverts.push(db);
+  return db;
+}
+after(() => Promise.all(ouverts.map(terminate)));
+const alice = client("alice"), bob = client("bob"), eve = client("eve"), anonyme = client(null);
+const refuse = p => assert.rejects(p, e => e.code === "permission-denied");
+const film = { id: 1, title: "Film" };
+
+before(async () => {
+  for (const [db, uid] of [[alice, "alice"], [bob, "bob"], [eve, "eve"]]) {
+    await runTransaction(db, async tx => {
+      const pseudo = doc(db, "usernames", uid);
+      if ((await tx.get(pseudo)).exists()) throw new Error("pris");
+      tx.set(pseudo, { uid });
+      tx.set(doc(db, "users", uid), { email: `${uid}@exemple.test`, username: uid, listes: { aVoir: [film] }, amis: [] });
+      tx.set(doc(db, "partage", uid), { aVoir: [film] });
+    });
+  }
+});
+
+test("la fiche privée n'est lisible que par son propriétaire", async () => {
+  assert.equal((await getDoc(doc(alice, "users/alice"))).data().email, "alice@exemple.test");
+  for (const db of [bob, eve, anonyme]) await refuse(getDoc(doc(db, "users/alice")));
+  await refuse(getDocs(collection(eve, "users")));
+  await refuse(getDocs(query(collection(eve, "users"), where("username", "==", "alice"))));
+  await refuse(updateDoc(doc(eve, "users/alice"), { amis: ["eve"] }));
+});
+
+test("le suivi reste privé", async () => {
+  await setDoc(doc(alice, "users/alice/suivi/tv_1"), { id: 1 });
+  assert.equal((await getDocs(collection(alice, "users/alice/suivi"))).size, 1);
+  await refuse(getDocs(collection(bob, "users/alice/suivi")));
+  await refuse(setDoc(doc(bob, "users/alice/suivi/tv_2"), { id: 2 }));
+});
+
+test("un pseudo exact se trouve, la liste des inscrits non", async () => {
+  assert.equal((await getDoc(doc(eve, "usernames/alice"))).data().uid, "alice");
+  await refuse(getDocs(collection(eve, "usernames")));
+  await refuse(getDoc(doc(anonyme, "usernames/alice")));
+  await refuse(setDoc(doc(eve, "usernames/alice"), { uid: "eve" }));
+  await refuse(setDoc(doc(eve, "usernames/autre"), { uid: "alice" }));
+});
+
+test("le partage s'ouvre aux amis inscrits par le propriétaire, et à eux seuls", async () => {
+  for (const db of [bob, eve, anonyme]) await refuse(getDoc(doc(db, "partage/alice")));
+  const demande = await addDoc(collection(alice, "friendRequests"),
+    { fromUid: "alice", fromUsername: "alice", toUid: "bob", toUsername: "bob", status: "pending" });
+  await updateDoc(doc(alice, "users/alice"), { amis: ["bob"] });
+  await updateDoc(doc(bob, "friendRequests", demande.id), { status: "accepted" });
+  await updateDoc(doc(bob, "users/bob"), { amis: ["alice"] });
+  assert.equal((await getDoc(doc(bob, "partage/alice"))).data().aVoir.length, 1);
+  assert.equal((await getDoc(doc(alice, "partage/bob"))).data().aVoir.length, 1);
+  await refuse(getDoc(doc(eve, "partage/alice")));
+  await refuse(getDocs(collection(bob, "partage")));
+  await refuse(setDoc(doc(bob, "partage/alice"), { aVoir: [] }));
+  await updateDoc(doc(alice, "users/alice"), { amis: [] });
+  await refuse(getDoc(doc(bob, "partage/alice")));
+});
+
+test("un compte d'avant la séparation se prépare tout seul", async () => {
+  const ancien = client("ancien");
+  await setDoc(doc(ancien, "users/ancien"), { username: "ancien", listes: { aVoir: [] } });
+  await refuse(getDoc(doc(bob, "partage/ancien")));   // ni partage, ni champ amis
+  assert.equal((await getDoc(doc(ancien, "usernames/ancien"))).exists(), false);
+  await setDoc(doc(ancien, "usernames/ancien"), { uid: "ancien" });
+  await setDoc(doc(ancien, "partage/ancien"), { aVoir: [film] });
+  await refuse(getDoc(doc(bob, "partage/ancien")));   // partage sans champ amis
+  const lot = writeBatch(ancien);
+  lot.update(doc(ancien, "users/ancien"), { listes: { aVoir: [] } });
+  lot.set(doc(ancien, "partage/ancien"), { aVoir: [] });
+  await lot.commit();
+});
+
+test("les demandes d'amis ne se falsifient pas", async () => {
+  const base = { fromUid: "eve", fromUsername: "eve", toUid: "bob", toUsername: "bob", status: "pending" };
+  await refuse(addDoc(collection(eve, "friendRequests"), { ...base, status: "accepted" }));
+  await refuse(addDoc(collection(eve, "friendRequests"), { ...base, fromUid: "alice" }));
+  const d = await addDoc(collection(eve, "friendRequests"), base);
+  await refuse(updateDoc(doc(eve, "friendRequests", d.id), { status: "accepted" }));
+  await refuse(getDoc(doc(alice, "friendRequests", d.id)));
+  await deleteDoc(doc(bob, "friendRequests", d.id));
+  await getDocs(query(collection(bob, "friendRequests"), where("toUid", "==", "bob"), where("status", "==", "accepted")));
+});
