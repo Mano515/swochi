@@ -63,7 +63,7 @@ function Profil({ username, user, listes: listesBrut, genres = [], isGuest, onSe
           }}>👤</div>
           <div style={{ textAlign: "center" }}>
             <p style={{ margin: "0 0 5px", fontSize: "var(--t-lg)", fontWeight: "700", color: "var(--text)" }}>Mode invité</p>
-            <p style={{ margin: 0, color: "var(--text-3)", fontSize: "var(--t-sm)" }}>Swipes non sauvegardés</p>
+            <p style={{ margin: 0, color: "var(--text-3)", fontSize: "var(--t-sm)" }}>Tes listes restent sur cet appareil</p>
           </div>
         </div>
 
@@ -74,7 +74,7 @@ function Profil({ username, user, listes: listesBrut, genres = [], isGuest, onSe
           borderRadius: "var(--r-lg)", padding: "24px 20px", textAlign: "center",
           display: "flex", flexDirection: "column", gap: "12px",
         }}>
-          <p style={{ margin: 0, fontSize: "var(--t-md)", fontWeight: "700", color: "var(--text)" }}>Sauvegarde tes swipes 🎬</p>
+          <p style={{ margin: 0, fontSize: "var(--t-md)", fontWeight: "700", color: "var(--text)" }}>Garde tes listes partout</p>
           <p style={{ margin: 0, fontSize: "var(--t-sm)", color: "var(--text-3)", lineHeight: "1.6" }}>
             Crée un compte gratuit pour ne plus jamais perdre ta liste et comparer avec tes amis.
           </p>
@@ -85,6 +85,8 @@ function Profil({ username, user, listes: listesBrut, genres = [], isGuest, onSe
             boxShadow: "0 4px 16px rgb(var(--accent-rvb) / 0.35)",
           }}>Créer un compte →</button>
         </div>
+
+        <MesDonnees user={null} username={null} listes={listes} onImporter={onImporter} />
       </div>
     );
   }

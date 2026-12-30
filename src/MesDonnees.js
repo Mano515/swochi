@@ -5,6 +5,7 @@ import { connexionParMotDePasse, supprimerCompte } from "./compte";
 import { creerSauvegarde, resoudreTitres, resumer, titresDeSauvegarde } from "./importDonnees";
 import { lireFichiers, ouvrirFichiers } from "./lectureImport";
 import { estNatif } from "./native";
+import Signaler from "./Signaler";
 import { jourLocal, useSuiviContexte } from "./suiviDonnees";
 
 const s = n => (n > 1 ? "s" : "");
@@ -15,8 +16,11 @@ export default function MesDonnees({ user, username, listes, onImporter }) {
       <h2 className="suivi-titre">Mes données</h2>
       <Import onImporter={onImporter} />
       <Export username={username} listes={listes} />
-      <Suppression user={user} username={username} />
+      {user && <Suppression user={user} username={username} />}
+      <h2 className="suivi-titre">À propos</h2>
+      <Signaler />
       <a className="donnees-lien" href="https://swochi.vercel.app/confidentialite.html" target="_blank" rel="noreferrer">Politique de confidentialité</a>
+      <img className="logo-tmdb" src="/logo_tmdb.svg" alt="The Movie Database (TMDB)" width="130" height="17" loading="lazy" />
       <p className="suivi-note">Ce produit utilise l'API TMDB mais n'est ni approuvé ni certifié par TMDB. Plateformes : JustWatch.</p>
     </section>
   );

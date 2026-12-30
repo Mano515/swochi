@@ -13,6 +13,12 @@ service cloud.firestore {
         allow read, write: if request.auth != null
                            && request.auth.uid == userId;
       }
+
+      // Listes personnelles (« Noël », « Avec Paul »…)
+      match /listesPerso/{listeId} {
+        allow read, write: if request.auth != null
+                           && request.auth.uid == userId;
+      }
     }
 
     // ── Liste « À voir » partagée avec ses amis ───────────────────────────────
@@ -30,11 +36,27 @@ service cloud.firestore {
       // Recherche d'un pseudo exact : pas d'énumération des inscrits
       allow get:    if request.auth != null;
       allow create: if request.auth != null
+                    && username.matches('^[a-z0-9_]{3,30}$')
+                    && request.resource.data.keys().hasOnly(['uid'])
                     && request.resource.data.uid == request.auth.uid;
       // Un pseudo ne se modifie pas ; il se libère à la suppression du compte
       allow update: if false;
       allow delete: if request.auth != null
                     && resource.data.uid == request.auth.uid;
+    }
+
+    // ── Signalements de problèmes ─────────────────────────────────────────────
+    // Écriture seule : personne ne les relit depuis l'appli
+    match /signalements/{id} {
+      allow create: if request.auth != null
+                    && request.resource.data.keys().hasOnly(['message', 'version', 'appareil', 'erreurs', 'le'])
+                    && request.resource.data.message is string
+                    && request.resource.data.message.size() > 0
+                    && request.resource.data.message.size() <= 2000
+                    && request.resource.data.version is string && request.resource.data.version.size() <= 60
+                    && request.resource.data.appareil is string && request.resource.data.appareil.size() <= 300
+                    && request.resource.data.erreurs is string && request.resource.data.erreurs.size() <= 2000
+                    && request.resource.data.le == request.time;
     }
 
     // ── Demandes d'amis ───────────────────────────────────────────────────────
@@ -51,14 +73,14 @@ service cloud.firestore {
                     && request.resource.data.fromUid == request.auth.uid
                     && request.resource.data.toUid   != request.auth.uid
                     && request.resource.data.status  == "pending"
-                    && request.resource.data.fromUsername is string
-                    && request.resource.data.toUsername   is string;
+                    // Impossible de se présenter sous le pseudo d'un autre
+                    && get(/databases/$(database)/documents/usernames/$(request.resource.data.fromUsername)).data.uid == request.auth.uid
+                    && get(/databases/$(database)/documents/usernames/$(request.resource.data.toUsername)).data.uid == request.resource.data.toUid;
 
       // Mise à jour : le destinataire peut accepter sans altérer les identifiants
       allow update: if request.auth != null
                     && resource.data.toUid == request.auth.uid
-                    && request.resource.data.fromUid == resource.data.fromUid
-                    && request.resource.data.toUid   == resource.data.toUid
+                    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
                     && request.resource.data.status  == "accepted";
 
       // Suppression : l'une ou l'autre partie peut refuser / supprimer

@@ -16,7 +16,7 @@ import ErrorBoundary from "./ErrorBoundary";
 import SplashScreen from "./SplashScreen";
 import Recherche    from "./Recherche";
 import {
-  differences, ecrireAttente, ecrireCopie, effacerCopies, enregistrerListes, lireAttente, lireCopie, preparerPartage, rejouer,
+  differences, ecrireAttente, ecrireCopie, effacerCopies, enregistrerListes, lireAttente, lireCopie, majAmis, preparerPartage, rejouer,
 } from "./partage";
 import Suivi        from "./EcranSuivi";
 import { SuiviContext, estVu, jourLocal, useSuivi } from "./suiviDonnees";
@@ -462,6 +462,8 @@ function App() {
         if (!snap.data().amis) {
           preparerPartage(user.uid, snap.data().username, compacterListes(listesFusionnees).aVoir)
             .catch(e => console.error("Préparation du partage :", e));
+        } else { // un ami a pu mettre fin au partage depuis
+          majAmis(user.uid, snap.data().amis).catch(e => console.error("Mise à jour des amis :", e));
         }
 
         const idsDejaSwiped = clesSwipesDe(listesFusionnees);
@@ -827,6 +829,21 @@ function App() {
     suiviBase.importer(fusion.suivi).catch(e => console.error("Import du suivi :", e));
   }
 
+  // Fin de l'accueil : séries choisies rangées dans « En cours », puis l'écran demandé.
+  function terminerAccueil(vers, series) {
+    setShowOnboarding(false);
+    const nouvelles = series.filter(s => !dejaSwipedRef.current.has(cleMedia(s)));
+    if (nouvelles.length) {
+      const newListes = { ...listes, enCours: [...listes.enCours, ...nouvelles.map(s => compacterFilm(s))] };
+      const newSwiped = [...dejaSwiped, ...nouvelles.map(cleMedia)];
+      setListes(newListes);
+      majDejaSwiped(newSwiped);
+      sauvegarderListes(newListes, newSwiped);
+    }
+    if (vers === "connexion") ouvrirConnexion();
+    else setOnglet(vers === "suivi" ? "suivi" : vers === "import" ? "profil" : "swipe");
+  }
+
   // Supprime un titre d'une liste (depuis "Mes listes")
   function handleSupprimer(film, de) {
     const cm = cleMedia(film);
@@ -976,7 +993,7 @@ function App() {
           onFermer={() => setFiltresOuverts(false)}
         />
       )}
-      {showOnboarding && <Onboarding onTerminer={() => setShowOnboarding(false)} />}
+      {showOnboarding && <Onboarding connecte={Boolean(user)} onTerminer={terminerAccueil} />}
       {showGuestPrompt && (
         <PromptInvite
           onSeConnecter={() => { setShowGuestPrompt(false); ouvrirConnexion(); }}

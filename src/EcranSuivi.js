@@ -98,6 +98,10 @@ function AReprendre({ series, onRanger, onRechercher, onDecouvrir, retourEnfantR
     <div style={{ width: "100%" }}>
       <FicheFilm film={detail} suiviEpisodes onClose={() => setDetailCle(null)} retourEnfantRef={retourEnfantRef} />
 
+      {enCours.some(s => !Object.keys(suivi.entrees[cleMedia(s)]?.vus || {}).length) && (
+        <p className="suivi-note">Tu en es plus loin dans une série ? Touche-la, puis coche ton dernier épisode vu.</p>
+      )}
+
       {enAttente && <p role="status" className="suivi-note">Chargement de tes séries…</p>}
 
       {SECTIONS.map(({ statut, titre }) => {

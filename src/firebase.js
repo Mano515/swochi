@@ -41,6 +41,7 @@ if (process.env.REACT_APP_RECAPTCHA_KEY && !Capacitor.isNativePlatform()) {
 }
 
 export const auth = getAuth(app);
+auth.languageCode = "fr"; // e-mails de réinitialisation
 export const db = getFirestore(app);
 
 // Essais locaux sans toucher aux vrais comptes : REACT_APP_EMULATEURS=1 npm start

@@ -101,7 +101,7 @@ export function enregistrerListes(uid, listes, avecPartage) {
 /** Aligne la liste des personnes autorisées à lire mon partage.
     Toujours depuis le serveur : hors ligne, getDocs rend une liste vide sans
     erreur, et tous les amis perdraient l'accès au retour du réseau. */
-export async function majAmis(uid) {
+export async function majAmis(uid, connus = null) {
   const demandes = collection(db, "friendRequests");
   const [envoyees, recues] = await Promise.all([
     getDocsFromServer(query(demandes, where("fromUid", "==", uid))),
@@ -111,7 +111,23 @@ export async function majAmis(uid) {
     ...envoyees.docs.map(d => d.data().toUid),
     ...recues.docs.map(d => d.data().fromUid),
   ])].sort();
+  if (connus && JSON.stringify([...connus].sort()) === JSON.stringify(amis)) return;
   await updateDoc(doc(db, "users", uid), { amis });
+}
+
+/** Met fin à l'amitié dans les deux sens. L'autre personne perd aussitôt
+    l'accès à ma liste ; je perds l'accès à la sienne à sa prochaine ouverture. */
+export async function retirerAmi(uid, amiUid) {
+  const demandes = collection(db, "friendRequests");
+  const [envoyees, recues] = await Promise.all([
+    getDocsFromServer(query(demandes, where("fromUid", "==", uid))),
+    getDocsFromServer(query(demandes, where("toUid", "==", uid))),
+  ]);
+  const lot = writeBatch(db);
+  for (const d of envoyees.docs) if (d.data().toUid === amiUid) lot.delete(d.ref);
+  for (const d of recues.docs) if (d.data().fromUid === amiUid) lot.delete(d.ref);
+  await lot.commit();
+  await majAmis(uid);
 }
 
 /** Comptes créés avant la séparation : pseudo réservé, partage créé, amis inscrits. */

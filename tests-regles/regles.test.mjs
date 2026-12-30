@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { initializeApp } from "firebase/app";
 import {
   addDoc, collection, connectFirestoreEmulator, deleteDoc, doc, getDoc, getDocs, getFirestore, query,
-  runTransaction, setDoc, setLogLevel, terminate, updateDoc, where, writeBatch,
+  runTransaction, serverTimestamp, setDoc, setLogLevel, terminate, updateDoc, where, writeBatch,
 } from "firebase/firestore/lite";
 
 const [hote, port] = (process.env.FIRESTORE_EMULATOR_HOST || "").split(":");
@@ -107,9 +107,28 @@ test("les demandes d'amis ne se falsifient pas", async () => {
   const base = { fromUid: "eve", fromUsername: "eve", toUid: "bob", toUsername: "bob", status: "pending" };
   await refuse(addDoc(collection(eve, "friendRequests"), { ...base, status: "accepted" }));
   await refuse(addDoc(collection(eve, "friendRequests"), { ...base, fromUid: "alice" }));
+  await refuse(addDoc(collection(eve, "friendRequests"), { ...base, fromUsername: "alice" })); // pseudo d'un autre
+  await refuse(addDoc(collection(eve, "friendRequests"), { ...base, toUsername: "alice" }));
   const d = await addDoc(collection(eve, "friendRequests"), base);
+  await refuse(updateDoc(doc(bob, "friendRequests", d.id), { status: "accepted", fromUsername: "alice" }));
   await refuse(updateDoc(doc(eve, "friendRequests", d.id), { status: "accepted" }));
   await refuse(getDoc(doc(alice, "friendRequests", d.id)));
   await deleteDoc(doc(bob, "friendRequests", d.id));
   await getDocs(query(collection(bob, "friendRequests"), where("toUid", "==", "bob"), where("status", "==", "accepted")));
+});
+
+test("un signalement s'envoie connecté, sans identité, et ne se relit pas", async () => {
+  const s = { message: "Bug", version: "1.3 web", appareil: "x", erreurs: "", le: serverTimestamp() };
+  await addDoc(collection(eve, "signalements"), s);
+  await refuse(addDoc(collection(anonyme, "signalements"), s));
+  await refuse(addDoc(collection(eve, "signalements"), { ...s, uid: "eve" }));
+  await refuse(addDoc(collection(eve, "signalements"), { ...s, message: "x".repeat(2001) }));
+  await refuse(getDocs(collection(eve, "signalements")));
+});
+
+test("les listes personnelles restent privées", async () => {
+  await setDoc(doc(alice, "users/alice/listesPerso/l1"), { nom: "Noël", titres: [film] });
+  assert.equal((await getDocs(collection(alice, "users/alice/listesPerso"))).size, 1);
+  await refuse(getDoc(doc(bob, "users/alice/listesPerso/l1")));
+  await refuse(setDoc(doc(bob, "users/alice/listesPerso/l1"), { nom: "x" }));
 });

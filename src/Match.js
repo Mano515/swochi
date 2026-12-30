@@ -3,7 +3,7 @@ import { IconeAmis, IconeBoite, IconeCadenas, IconeCoche, IconeCopier, IconeCroi
 import { cleMedia, typeDe } from "./filtres";
 import FicheFilm from "./FicheFilm";
 import { db } from "./firebase";
-import { lirePartage, majAmis, uidDuPseudo } from "./partage";
+import { lirePartage, majAmis, retirerAmi, uidDuPseudo } from "./partage";
 import {
   collection, query, where, getDocsFromServer,
   addDoc, updateDoc, deleteDoc, doc,
@@ -52,7 +52,22 @@ function Avatar({ username, size = 36 }) {
 
 // ─── Vue principale : liste d'amis ────────────────────────────────────────────
 
-function VueAmis({ amis, erreur, demandesRecues, username, onComparer, onAccepter, onRefuser, onAjouter, onCopier, onPartager, copied }) {
+function VueAmis({ amis, erreur, demandesRecues, username, onComparer, onRetirer, onAccepter, onRefuser, onAjouter, onCopier, onPartager, copied }) {
+  const [aRetirer, setARetirer] = useState(null);
+  const [etatRetrait, setEtatRetrait] = useState("");
+
+  async function retirer(ami) {
+    setEtatRetrait("envoi");
+    try {
+      await onRetirer(ami);
+      setARetirer(null);
+      setEtatRetrait("");
+    } catch (e) {
+      console.error("Retrait d'un ami :", e);
+      setEtatRetrait("echec");
+    }
+  }
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
 
@@ -103,7 +118,16 @@ function VueAmis({ amis, erreur, demandesRecues, username, onComparer, onAccepte
           </div>
         ) : (
           <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
-            {amis.map(a => (
+            {amis.map(a => aRetirer === a.uid ? (
+              <div key={a.id} role="group" aria-label={`Retirer @${a.username}`} style={{ ...carteStyle, flexWrap: "wrap" }}>
+                <p style={{ margin: 0, flexBasis: "100%", fontSize: "var(--t-sm)", lineHeight: 1.5 }}>
+                  <strong>Retirer @{a.username} de tes amis ?</strong> Vous ne verrez plus vos listes « À voir ».
+                  {etatRetrait === "echec" && <span role="alert"><br />Le retrait a échoué. Vérifie ta connexion.</span>}
+                </p>
+                <button type="button" className="suivi-btn donnees-danger" disabled={etatRetrait === "envoi"} onClick={() => retirer(a)}>Retirer</button>
+                <button type="button" className="suivi-btn" onClick={() => { setARetirer(null); setEtatRetrait(""); }}>Annuler</button>
+              </div>
+            ) : (
               <div key={a.id} style={carteStyle}>
                 <Avatar username={a.username} />
                 <span style={pseudoStyle}>@{a.username}</span>
@@ -117,6 +141,7 @@ function VueAmis({ amis, erreur, demandesRecues, username, onComparer, onAccepte
                 }}>
                   Comparer <IconeFleche taille={15} />
                 </button>
+                <button type="button" onClick={() => { setARetirer(a.uid); setEtatRetrait(""); }} style={btnGrisStyle} aria-label={`Retirer @${a.username} de mes amis`}><IconeCroix taille={15} /></button>
               </div>
             ))}
           </div>
@@ -807,6 +832,7 @@ function Match({ user, username, listesUser, isGuest, onSeConnecter, retourEnfan
           demandesRecues={demandesRecues}
           username={username}
           onComparer={ami => { setAmiSelectionne(ami); setVue("comparer"); }}
+          onRetirer={async ami => { await retirerAmi(user.uid, ami.uid); await chargerAmis(); }}
           onAccepter={accepterDemande}
           onRefuser={refuserDemande}
           onAjouter={() => setVue("ajouter")}

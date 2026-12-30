@@ -5,7 +5,11 @@ import App from './App';
 import { ThemeProvider } from './ThemeContext';
 import reportWebVitals from './reportWebVitals';
 import { masquerSplash } from './native';
+import ErrorBoundary from './ErrorBoundary';
+import { ecouterErreurs } from './Signaler';
 import { MotionConfig } from 'framer-motion';
+
+ecouterErreurs();
 
 const root = ReactDOM.createRoot(document.getElementById('root'));
 root.render(
@@ -15,7 +19,9 @@ root.render(
         Les fondus d'opacité restent : ce ne sont pas des mouvements. */}
     <MotionConfig reducedMotion="user">
       <ThemeProvider>
-        <App />
+        <ErrorBoundary>
+          <App />
+        </ErrorBoundary>
       </ThemeProvider>
     </MotionConfig>
   </React.StrictMode>

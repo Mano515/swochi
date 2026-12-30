@@ -1,4 +1,5 @@
 import { Component } from "react";
+import Signaler, { noterErreur } from "./Signaler";
 
 class ErrorBoundary extends Component {
   constructor(props) {
@@ -12,22 +13,21 @@ class ErrorBoundary extends Component {
 
   componentDidCatch(error, info) {
     console.error("ErrorBoundary caught:", error, info);
+    noterErreur(error);
   }
 
   render() {
-    if (this.state.error) {
-      return (
-        <div style={{
-          padding: "24px 16px", color: "var(--red-txt)",
-          background: "var(--surface)", borderRadius: "var(--r-md)",
-          margin: "16px", border: "1px solid var(--red)",
-          fontSize: "var(--t-sm)",
-        }}>
-          <strong>Erreur de rendu :</strong> {this.state.error.message}
+    if (!this.state.error) return this.props.children;
+    return (
+      <div role="alert" className="donnees" style={{ padding: "24px 16px" }}>
+        <div className="donnees-bloc">
+          <h3>Cet écran a eu un problème</h3>
+          <p>Tes données sont intactes.</p>
+          <button type="button" className="suivi-btn suivi-btn--plein" onClick={() => window.location.reload()}>Recharger Swochi</button>
         </div>
-      );
-    }
-    return this.props.children;
+        <Signaler ouvertDepart />
+      </div>
+    );
   }
 }
 

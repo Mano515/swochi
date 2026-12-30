@@ -1,15 +1,35 @@
 import { useState, useEffect } from "react";
 import { IconeCroix } from "./Icones";
 import { auth } from "./firebase";
-import { createUserWithEmailAndPassword, signInWithEmailAndPassword, GoogleAuthProvider, signInWithPopup, signInWithCredential } from "firebase/auth";
+import { createUserWithEmailAndPassword, sendPasswordResetEmail, signInWithEmailAndPassword, GoogleAuthProvider, signInWithPopup, signInWithCredential } from "firebase/auth";
 import { FirebaseAuthentication } from "@capacitor-firebase/authentication";
 import { estNatif } from "./native";
+
+const MESSAGES = [
+  [/invalid-credential|wrong-password|user-not-found/, "E-mail ou mot de passe incorrect."],
+  [/email-already-in-use/, "Un compte existe déjà avec cet e-mail. Connecte-toi, ou choisis « Mot de passe oublié »."],
+  [/invalid-email|missing-email/, "Cette adresse e-mail n'est pas valide."],
+  [/weak-password|password-does-not-meet/, "Choisis un mot de passe d'au moins 6 caractères."],
+  [/missing-password/, "Écris ton mot de passe."],
+  [/too-many-requests/, "Trop d'essais. Attends quelques minutes, puis réessaie."],
+  [/network/, "Pas de connexion Internet. Réessaie quand le réseau revient."],
+  [/account-exists-with-different/, "Cet e-mail a déjà un compte avec un mot de passe. Connecte-toi avec."],
+  [/user-disabled/, "Ce compte est désactivé."],
+];
+
+export function messageErreur(e) {
+  const texte = `${e?.code || ""} ${e?.message || ""}`;
+  return MESSAGES.find(([motif]) => motif.test(texte))?.[1] || "La connexion a échoué. Réessaie dans un instant.";
+}
 
 function Login({ onLogin, onGuest, onFermer, asPage }) {
   const [email, setEmail]       = useState("");
   const [password, setPassword] = useState("");
   const [isRegister, setIsRegister] = useState(false);
   const [error, setError]       = useState("");
+  const [oubli, setOubli]       = useState(false);
+  const [envoye, setEnvoye]     = useState(false);
+  const [occupe, setOccupe]     = useState(false);
 
   async function handleGoogle() {
     setError("");
@@ -29,21 +49,33 @@ function Login({ onLogin, onGuest, onFermer, asPage }) {
     } catch (e) {
       // Fermeture du sélecteur par l'utilisateur : ce n'est pas une erreur.
       if (/cancel|annul|closed by user/i.test(e?.message || "")) return;
-      setError("Erreur Google : " + e.message);
+      console.error("Connexion Google :", e);
+      setError(messageErreur(e));
     }
   }
 
   async function handleSubmit() {
+    if (occupe) return;
     setError("");
+    if (!/^\S+@\S+\.\S+$/.test(email.trim())) { setError(messageErreur({ code: "auth/invalid-email" })); return; }
+    setOccupe(true);
     try {
+      if (oubli) {
+        // Même réponse que le compte existe ou non : on ne révèle pas qui est inscrit.
+        await sendPasswordResetEmail(auth, email.trim()).catch(e => { if (e?.code !== "auth/user-not-found") throw e; });
+        setEnvoye(true);
+        return;
+      }
       if (isRegister) {
-        await createUserWithEmailAndPassword(auth, email, password);
+        await createUserWithEmailAndPassword(auth, email.trim(), password);
       } else {
-        await signInWithEmailAndPassword(auth, email, password);
+        await signInWithEmailAndPassword(auth, email.trim(), password);
       }
       onLogin();
     } catch (e) {
-      setError("Erreur : " + e.message);
+      setError(messageErreur(e));
+    } finally {
+      setOccupe(false);
     }
   }
 
@@ -79,7 +111,7 @@ function Login({ onLogin, onGuest, onFermer, asPage }) {
           <h1 style={{ fontSize: "var(--t-3xl)", letterSpacing: "3px", margin: "0 0 8px", color: "var(--text)" }}>
             🎬 SWOCHI
           </h1>
-          <p style={{ color: "var(--text-3)", margin: 0, fontSize: "var(--t-sm)" }}>Découvre ton prochain film</p>
+          <p style={{ color: "var(--text-3)", margin: 0, fontSize: "var(--t-sm)" }}>Tes séries et tes films, au même endroit</p>
         </div>
       )}
 
@@ -102,11 +134,14 @@ function Login({ onLogin, onGuest, onFermer, asPage }) {
           }} aria-label="Fermer"><IconeCroix taille={16} /></button>
         )}
         <h2 style={{ margin: "0 0 4px", fontSize: "var(--t-xl)", fontWeight: "700", color: "var(--text)" }}>
-          {isRegister ? "Créer un compte" : "Se connecter"}
+          {oubli ? "Mot de passe oublié" : isRegister ? "Créer un compte" : "Se connecter"}
         </h2>
 
+        {oubli && !envoye && <p style={texteStyle}>Écris l'adresse de ton compte : tu recevras un lien pour choisir un nouveau mot de passe.</p>}
+        {envoye && <p role="status" style={texteStyle}><strong>Regarde tes e-mails.</strong> Si un compte existe pour {email.trim()}, le lien vient de partir. Pense aux indésirables.</p>}
+
         {/* Email */}
-        <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+        {!envoye && <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
           <label htmlFor="login-email" style={labelStyle}>Adresse e-mail</label>
           <input
             id="login-email"
@@ -118,10 +153,10 @@ function Login({ onLogin, onGuest, onFermer, asPage }) {
             autoComplete="email"
             style={inputStyle}
           />
-        </div>
+        </div>}
 
         {/* Mot de passe */}
-        <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+        {!oubli && <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
           <label htmlFor="login-password" style={labelStyle}>Mot de passe</label>
           <input
             id="login-password"
@@ -133,13 +168,16 @@ function Login({ onLogin, onGuest, onFermer, asPage }) {
             autoComplete={isRegister ? "new-password" : "current-password"}
             style={inputStyle}
           />
-        </div>
+          {!isRegister && (
+            <button type="button" onClick={() => { setOubli(true); setError(""); }} style={lienStyle}>Mot de passe oublié ?</button>
+          )}
+        </div>}
 
         {error && (
           <p role="alert" style={{ color: "#ef4444", fontSize: "var(--t-sm)", margin: 0 }}>{error}</p>
         )}
 
-        <button onClick={handleSubmit} style={{
+        {!envoye && <button onClick={handleSubmit} disabled={occupe} style={{
           background: "var(--accent)", color: "white",
           border: "none", borderRadius: "var(--r-pill)",
           padding: "15px", fontSize: "var(--t-md)",
@@ -147,9 +185,12 @@ function Login({ onLogin, onGuest, onFermer, asPage }) {
           boxShadow: "0 4px 14px rgb(var(--accent-rvb) / 0.35)",
           marginTop: "2px",
         }}>
-          {isRegister ? "Créer le compte" : "Se connecter"}
-        </button>
+          {oubli ? "Recevoir le lien" : isRegister ? "Créer le compte" : "Se connecter"}
+        </button>}
 
+        {oubli ? (
+          <button type="button" onClick={() => { setOubli(false); setEnvoye(false); setError(""); }} style={{ ...lienStyle, alignSelf: "center" }}>Retour à la connexion</button>
+        ) : <>
         <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
           <div style={{ flex: 1, height: "1px", background: "var(--divider)" }} />
           <span style={{ color: "var(--text-4)", fontSize: "var(--t-xs)" }}>ou</span>
@@ -169,7 +210,7 @@ function Login({ onLogin, onGuest, onFermer, asPage }) {
         </button>
 
         <button
-          onClick={() => setIsRegister(r => !r)}
+          onClick={() => { setIsRegister(r => !r); setError(""); }}
           style={{
             background: "none", border: "1px solid var(--border-2)",
             color: "var(--text-2)", fontSize: "var(--t-sm)", borderRadius: "var(--r-pill)",
@@ -179,6 +220,7 @@ function Login({ onLogin, onGuest, onFermer, asPage }) {
         >
           {isRegister ? "Déjà un compte ? Se connecter" : "Pas de compte ? S'inscrire"}
         </button>
+        </>}
       </div>
 
       {/* Mode invité — uniquement sur la page de démarrage */}
@@ -202,6 +244,8 @@ function Login({ onLogin, onGuest, onFermer, asPage }) {
   );
 }
 
+const texteStyle = { margin: 0, fontSize: "var(--t-sm)", lineHeight: 1.5, color: "var(--text)" };
+const lienStyle = { alignSelf: "flex-start", minHeight: "var(--touch)", padding: 0, background: "none", border: 0, color: "var(--accent-txt)", fontSize: "var(--t-sm)", fontWeight: "600", cursor: "pointer" };
 const labelStyle = { fontSize: "var(--t-sm)", color: "var(--text)", fontWeight: "500" };
 
 const inputStyle = {

@@ -1,7 +1,7 @@
 {
   "short_name": "Swochi",
-  "name": "Swochi : Swipe tes films",
-  "description": "Découvre ton prochain film à regarder. Swipe, liste, et compare avec tes amis.",
+  "name": "Swochi : suivi de séries et de films",
+  "description": "Suis tes séries épisode par épisode, garde la trace de tes films et trouve quoi regarder avec tes amis.",
   "icons": [
     {
       "src": "favicon.ico",
