@@ -2,18 +2,27 @@
    FicheFilm : fiche détail unifiée (Films & Séries,
    Swipe, Recherche, Mes listes, Amis). Un seul appel
    TMDB mis en cache (credits, videos, watch/providers)
-   pour afficher durée/saisons, statut, plateformes FR,
-   bande-annonce cliquable, synopsis et casting.
+   et préchargé dès qu'une carte arrive en haut de pile.
+
+   Fluidité : l'ouverture et la fermeture sont des
+   transitions CSS sur `transform` uniquement, jouées
+   par le compositeur. Elles restent fluides même si
+   React rend le contenu ou si le réseau répond pendant
+   l'animation. Le glisser vers le bas pilote le style
+   directement (aucun rendu React par frame).
 ══════════════════════════════════════════════════ */
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { AnimatePresence, animate, motion, useMotionValue, useTransform } from "framer-motion";
 import { IconeCroix } from "./Icones";
 import { cleMedia, typeDe } from "./filtres";
+import SuiviEpisodes from "./SuiviEpisodes";
 
 const TMDB_KEY = process.env.REACT_APP_TMDB_KEY;
 const cacheDetails = new Map();
+const dateDetails = new Map();
+const DUREE_CACHE_SERIE_MS = 6 * 60 * 60 * 1000; // une série en cours gagne des épisodes
+const detailsEnCours = new Map();
 
 const STATUTS_FR = {
   "Returning Series": "En cours",
@@ -22,6 +31,12 @@ const STATUTS_FR = {
   "In Production":    "En production",
   "Planned":          "Annoncée",
 };
+
+/* Courbe « feuille iOS » : départ vif, arrivée très douce. */
+const EASE_OUVERTURE = "cubic-bezier(0.32, 0.72, 0, 1)";
+const EASE_FERMETURE = "cubic-bezier(0.4, 0, 1, 1)";
+const DUREE_OUVERTURE = 340;
+const DUREE_FERMETURE = 200;
 
 function formatDuree(minutes) {
   if (!minutes) return null;
@@ -32,11 +47,26 @@ function formatDuree(minutes) {
   return `${h}h ${m}min`;
 }
 
-async function chargerDetailsMedia(film) {
-  const mediaType = typeDe(film);
-  const cle = cleMedia(film);
-  if (cacheDetails.has(cle)) return cacheDetails.get(cle);
+function detailsDeRepli(film, synopsis) {
+  return {
+    estTv: typeDe(film) === "tv",
+    synopsis: film.overview || synopsis,
+    genres: null,
+    duree: null,
+    saisons: null,
+    statut: null,
+    note: film.vote_average > 0 ? film.vote_average.toFixed(1) : null,
+    annee: film.release_date?.slice(0, 4) || null,
+    realisateur: null,
+    acteurs: null,
+    trailerKey: null,
+    plateformes: [],
+    aLocationOuAchat: false,
+  };
+}
 
+async function telechargerDetails(film) {
+  const mediaType = typeDe(film);
   const res = await fetch(
     `https://api.themoviedb.org/3/${mediaType}/${film.id}?api_key=${TMDB_KEY}&language=fr-FR&append_to_response=credits,videos,watch/providers`
   );
@@ -49,23 +79,19 @@ async function chargerDetailsMedia(film) {
     : d.credits?.crew?.find(p => p.job === "Director")?.name || null;
   const actors = d.credits?.cast?.slice(0, 5).map(a => a.name).join(", ") || null;
 
-  let trailerKey =
-    d.videos?.results?.find(v => v.type === "Trailer" && v.site === "YouTube")?.key ||
-    d.videos?.results?.find(v => v.site === "YouTube")?.key ||
+  const choisirVideo = liste =>
+    liste?.find(v => v.type === "Trailer" && v.site === "YouTube")?.key ||
+    liste?.find(v => v.type === "Teaser" && v.site === "YouTube")?.key ||
+    liste?.find(v => v.site === "YouTube")?.key ||
     null;
 
+  let trailerKey = choisirVideo(d.videos?.results);
   if (!trailerKey) {
     try {
       const enRes = await fetch(
         `https://api.themoviedb.org/3/${mediaType}/${film.id}/videos?api_key=${TMDB_KEY}&language=en-US`
       );
-      if (enRes.ok) {
-        const enData = await enRes.json();
-        trailerKey =
-          enData.results?.find(v => v.type === "Trailer" && v.site === "YouTube")?.key ||
-          enData.results?.find(v => v.site === "YouTube")?.key ||
-          null;
-      }
+      if (enRes.ok) trailerKey = choisirVideo((await enRes.json()).results);
     } catch {
       // Pas bloquant si la bande-annonce EN échoue
     }
@@ -79,11 +105,7 @@ async function chargerDetailsMedia(film) {
       vus.add(p.provider_id);
       return true;
     })
-    .map(p => ({
-      id: p.provider_id,
-      nom: p.provider_name,
-      logo: p.logo_path,
-    }));
+    .map(p => ({ id: p.provider_id, nom: p.provider_name, logo: p.logo_path }));
 
   const aLocationOuAchat = Boolean((fr.rent && fr.rent.length) || (fr.buy && fr.buy.length));
 
@@ -100,7 +122,7 @@ async function chargerDetailsMedia(film) {
     ? `${d.number_of_seasons} saison${d.number_of_seasons > 1 ? "s" : ""}${d.number_of_episodes ? ` · ${d.number_of_episodes} ép.` : ""}`
     : null;
 
-  const details = {
+  return {
     estTv,
     synopsis: d.overview || "Aucun synopsis disponible.",
     genres: d.genres?.map(g => g.name).join(", ") || null,
@@ -114,10 +136,86 @@ async function chargerDetailsMedia(film) {
     trailerKey,
     plateformes,
     aLocationOuAchat,
+    saisonsListe: estTv
+      ? (d.seasons || [])
+          .map(s => ({
+            numero: s.season_number,
+            nom: s.season_number === 0 ? "Épisodes spéciaux" : s.name || `Saison ${s.season_number}`,
+            nbEpisodes: s.episode_count || 0,
+          }))
+          .sort((a, b) => (a.numero || Infinity) - (b.numero || Infinity)) // spéciaux en dernier
+      : [],
+    dernierDiffuse: d.last_episode_to_air
+      ? { saison: d.last_episode_to_air.season_number, episode: d.last_episode_to_air.episode_number }
+      : null,
+    finie: d.status === "Ended" || d.status === "Canceled",
   };
-  cacheDetails.set(cle, details);
-  return details;
 }
+
+/** Détails TMDB d'un film ou d'une série, mis en cache et dédupliqués en vol. */
+export async function chargerDetailsMedia(film) {
+  const cle = cleMedia(film);
+  const perime = typeDe(film) === "tv" && Date.now() - (dateDetails.get(cle) || 0) > DUREE_CACHE_SERIE_MS;
+  if (cacheDetails.has(cle) && !perime) return cacheDetails.get(cle);
+  if (!TMDB_KEY) return detailsDeRepli(film, "Aucun synopsis disponible.");
+  if (detailsEnCours.has(cle)) return detailsEnCours.get(cle);
+  const promesse = telechargerDetails(film)
+    .then(d => { cacheDetails.set(cle, d); dateDetails.set(cle, Date.now()); return d; })
+    .finally(() => detailsEnCours.delete(cle));
+  detailsEnCours.set(cle, promesse);
+  return promesse;
+}
+
+export function lireDetailsCache(film) {
+  if (!film?.id) return null;
+  return cacheDetails.get(cleMedia(film)) || null;
+}
+
+export function prechargerDetailsMedia(film) {
+  if (!film?.id) return;
+  chargerDetailsMedia(film).catch(() => {});
+}
+
+// ─── Animations pilotées directement sur le DOM ──────────────────────────────
+
+const prochaineFrame = cb =>
+  (typeof window !== "undefined" && window.requestAnimationFrame
+    ? window.requestAnimationFrame(cb)
+    : setTimeout(cb, 16));
+
+function animerOuverture(feuille, fond) {
+  if (!feuille) return;
+  feuille.style.transition = "none";
+  feuille.style.transform = "translate3d(0,100%,0)";
+  if (fond) {
+    fond.style.transition = "none";
+    fond.style.opacity = "0";
+    fond.style.pointerEvents = "auto";
+  }
+  void feuille.offsetHeight; // fige la position de départ avant la transition
+  prochaineFrame(() => {
+    feuille.style.transition = `transform ${DUREE_OUVERTURE}ms ${EASE_OUVERTURE}`;
+    feuille.style.transform = "translate3d(0,0,0)";
+    if (fond) {
+      fond.style.transition = `opacity ${DUREE_OUVERTURE}ms ease`;
+      fond.style.opacity = "1";
+    }
+  });
+}
+
+function animerSortie(feuille, fond) {
+  if (feuille) {
+    feuille.style.transition = `transform ${DUREE_FERMETURE}ms ${EASE_FERMETURE}`;
+    feuille.style.transform = "translate3d(0,100%,0)";
+  }
+  if (fond) {
+    fond.style.transition = `opacity ${DUREE_FERMETURE}ms ease`;
+    fond.style.opacity = "0";
+    fond.style.pointerEvents = "none";
+  }
+}
+
+// ─── Briques ──────────────────────────────────────────────────────────────────
 
 function Label({ children }) {
   return (
@@ -141,61 +239,249 @@ function Section({ label, value }) {
   );
 }
 
-function FicheFilm({ film, onClose, retourEnfantRef, pied = null, zIndex = 1200 }) {
-  const estTv = typeDe(film) === "tv";
-  const cle = film ? cleMedia(film) : null;
-  const [details, setDetails] = useState(() => (cle ? cacheDetails.get(cle) || null : null));
-  const [loading, setLoading] = useState(false);
-  const closeRef = useRef(null);
-  const sheetRef = useRef(null);
-  const corpsRef = useRef(null);
-  const sheetY = useMotionValue(0);
-  const fondOpacity = useTransform(sheetY, [0, 360], [1, 0]);
+/* Lecteur intégré : la vignette devient le lecteur YouTube au premier appui,
+   sans quitter l'app. Le lien externe reste disponible en secours (vidéos
+   dont l'intégration est bloquée par l'ayant droit). */
+function LecteurBandeAnnonce({ trailerKey, titre, autoPlay }) {
+  const [lecture, setLecture] = useState(Boolean(autoPlay));
 
-  // Fermeture par bouton retour Android et touche Échap
+  useEffect(() => { setLecture(Boolean(autoPlay)); }, [trailerKey, autoPlay]);
+
+  return (
+    <div style={{ marginBottom: "20px" }}>
+      <div style={{
+        position: "relative", paddingBottom: "56.25%",
+        borderRadius: "var(--r-md)", overflow: "hidden", background: "#0b0e14",
+        boxShadow: "var(--shadow-md)",
+      }}>
+        {lecture ? (
+          <iframe
+            title={`Bande-annonce de ${titre}`}
+            src={`https://www.youtube-nocookie.com/embed/${trailerKey}?autoplay=1&playsinline=1&rel=0&modestbranding=1`}
+            allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+            allowFullScreen
+            referrerPolicy="strict-origin-when-cross-origin"
+            style={{ position: "absolute", inset: 0, width: "100%", height: "100%", border: 0 }}
+          />
+        ) : (
+          <button
+            type="button"
+            onClick={() => setLecture(true)}
+            aria-label={`Lire la bande-annonce de ${titre}`}
+            style={{ position: "absolute", inset: 0, border: 0, padding: 0, margin: 0, background: "none", cursor: "pointer" }}
+          >
+            <img
+              src={`https://i.ytimg.com/vi/${trailerKey}/hqdefault.jpg`}
+              alt=""
+              decoding="async"
+              style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", display: "block" }}
+            />
+            <span style={{
+              position: "absolute", inset: 0,
+              background: "linear-gradient(to top, rgba(0,0,0,0.7), rgba(0,0,0,0.15) 55%, rgba(0,0,0,0.25))",
+              display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "10px",
+            }}>
+              <span style={{
+                width: "64px", height: "64px", borderRadius: "50%",
+                background: "linear-gradient(145deg, #ff3b30, #dc2626)",
+                color: "#fff", display: "flex", alignItems: "center", justifyContent: "center",
+                boxShadow: "0 8px 24px rgba(220,38,38,0.5)",
+              }}>
+                <svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <path d="M8 5.14v14l11-7-11-7z" />
+                </svg>
+              </span>
+              <span style={{
+                background: "rgba(0,0,0,0.72)", color: "#fff",
+                border: "1px solid rgba(255,255,255,0.22)",
+                borderRadius: "var(--r-pill)", padding: "6px 14px",
+                fontSize: "var(--t-xs)", fontWeight: "700",
+              }}>
+                Lire la bande-annonce
+              </span>
+            </span>
+          </button>
+        )}
+      </div>
+      <a
+        href={`https://www.youtube.com/watch?v=${trailerKey}`}
+        target="_blank"
+        rel="noopener noreferrer"
+        style={{
+          display: "inline-flex", alignItems: "center", gap: "6px",
+          minHeight: "40px", marginTop: "4px",
+          fontSize: "var(--t-xs)", fontWeight: "700",
+          color: "var(--accent-txt)", textDecoration: "none",
+        }}
+      >
+        Ouvrir dans YouTube ↗
+      </a>
+    </div>
+  );
+}
+
+function Squelette() {
+  const bloc = {
+    background: "var(--surface-3)",
+    borderRadius: "var(--r-md)",
+    animation: "fonduIn 0.9s ease-in-out infinite alternate",
+  };
+  return (
+    <div role="status" aria-label="Chargement des informations">
+      <div style={{ ...bloc, paddingBottom: "56.25%", marginBottom: "20px" }} />
+      <div style={{ display: "flex", gap: "8px", marginBottom: "20px" }}>
+        {[70, 110, 80].map(l => <div key={l} style={{ ...bloc, width: `${l}px`, height: "30px", borderRadius: "var(--r-pill)" }} />)}
+      </div>
+      <div style={{ ...bloc, height: "14px", width: "92%", marginBottom: "10px" }} />
+      <div style={{ ...bloc, height: "14px", width: "84%", marginBottom: "10px" }} />
+      <div style={{ ...bloc, height: "14px", width: "60%" }} />
+    </div>
+  );
+}
+
+// ─── Fiche ────────────────────────────────────────────────────────────────────
+
+function FicheFilm({
+  film,
+  onClose,
+  retourEnfantRef,
+  pied = null,
+  actions = null,
+  lancerTrailer = false,
+  suiviEpisodes = false,
+  zIndex = 1200,
+}) {
+  // Le titre affiché survit à `film = null` le temps de l'animation de sortie.
+  const [filmAffiche, setFilmAffiche] = useState(film || null);
+  const [details, setDetails] = useState(() => (film ? cacheDetails.get(cleMedia(film)) || null : null));
+  const [loading, setLoading] = useState(false);
+
+  const feuilleRef   = useRef(null);
+  const fondRef      = useRef(null);
+  const corpsRef     = useRef(null);
+  const closeRef     = useRef(null);
+  const fermetureRef = useRef(null);
+  const fermantRef   = useRef(false);
+  const onCloseRef   = useRef(onClose);
+  const dernierPied    = useRef(pied);
+  const dernieresActions = useRef(actions);
+  const dernierTrailer = useRef(lancerTrailer);
+
+  onCloseRef.current = onClose;
+  if (film) {
+    dernierPied.current = pied;
+    dernieresActions.current = actions;
+    dernierTrailer.current = lancerTrailer;
+  }
+
+  const monte = Boolean(filmAffiche);
+  const cle = filmAffiche ? cleMedia(filmAffiche) : null;
+  const estTv = typeDe(filmAffiche) === "tv";
+
+  const lancerFermeture = useCallback(apres => {
+    if (fermetureRef.current) clearTimeout(fermetureRef.current);
+    fermantRef.current = true;
+    animerSortie(feuilleRef.current, fondRef.current);
+    fermetureRef.current = setTimeout(() => {
+      fermetureRef.current = null;
+      setFilmAffiche(null);
+      if (apres) apres();
+    }, DUREE_FERMETURE);
+  }, []);
+
+  const fermer = useCallback(() => {
+    if (fermantRef.current) return;
+    lancerFermeture(() => onCloseRef.current?.());
+  }, [lancerFermeture]);
+
+  // Suit la prop `film` : ouverture, changement de titre, ou fermeture demandée par le parent.
+  useEffect(() => {
+    if (film) {
+      if (fermetureRef.current) { clearTimeout(fermetureRef.current); fermetureRef.current = null; }
+      const reouvrir = fermantRef.current && feuilleRef.current;
+      fermantRef.current = false;
+      setFilmAffiche(film);
+      if (reouvrir) animerOuverture(feuilleRef.current, fondRef.current);
+    } else if (!fermantRef.current && feuilleRef.current) {
+      lancerFermeture(null);
+    }
+  }, [film, lancerFermeture]);
+
+  useEffect(() => () => { if (fermetureRef.current) clearTimeout(fermetureRef.current); }, []);
+
+  // Ouverture : position de départ posée avant le premier affichage, puis transition.
+  useLayoutEffect(() => {
+    if (!monte) return;
+    animerOuverture(feuilleRef.current, fondRef.current);
+    const estClavierSouris = typeof window !== "undefined"
+      && window.matchMedia?.("(hover: hover) and (pointer: fine)")?.matches;
+    if (estClavierSouris) closeRef.current?.focus({ preventScroll: true });
+  }, [monte]);
+
+  // Bouton retour Android et touche Échap
   useEffect(() => {
     if (!film) return undefined;
-    const fermer = () => { onClose(); return true; };
-    if (retourEnfantRef) retourEnfantRef.current = fermer;
-    const onTouche = e => { if (e.key === "Escape") onClose(); };
+    const retour = () => { fermer(); return true; };
+    if (retourEnfantRef) retourEnfantRef.current = retour;
+    const onTouche = e => { if (e.key === "Escape") fermer(); };
     window.addEventListener("keydown", onTouche);
     return () => {
       window.removeEventListener("keydown", onTouche);
-      if (retourEnfantRef?.current === fermer) retourEnfantRef.current = null;
+      if (retourEnfantRef?.current === retour) retourEnfantRef.current = null;
     };
-  }, [film, onClose, retourEnfantRef]);
+  }, [film, fermer, retourEnfantRef]);
 
-  // Animation d'ouverture GPU pure + focus clavier uniquement sur ordinateur
+  // Détails : cache instantané si la carte les a préchargés, sinon squelette.
   useEffect(() => {
-    if (!film) return;
-    const depart = typeof window !== "undefined" ? Math.min(window.innerHeight * 0.85, 620) : 520;
-    sheetY.set(depart);
-    animate(sheetY, 0, { duration: 0.22, ease: [0.22, 1, 0.36, 1] });
-    const estClavierSouris = typeof window !== "undefined"
-      && window.matchMedia?.("(hover: hover) and (pointer: fine)")?.matches;
-    if (estClavierSouris) closeRef.current?.focus();
-  }, [film, sheetY]);
+    if (!filmAffiche) return undefined;
+    if (corpsRef.current) corpsRef.current.scrollTop = 0;
+    const enCache = cacheDetails.get(cleMedia(filmAffiche));
+    if (enCache) { setDetails(enCache); setLoading(false); return undefined; }
+    let annule = false;
+    setDetails(null);
+    setLoading(true);
+    chargerDetailsMedia(filmAffiche)
+      .then(d => { if (!annule) { setDetails(d); setLoading(false); } })
+      .catch(() => {
+        if (!annule) {
+          setDetails(detailsDeRepli(filmAffiche, "Impossible de charger les informations."));
+          setLoading(false);
+        }
+      });
+    return () => { annule = true; };
+  }, [cle]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Pull-to-dismiss tactile 1:1 (sans frein élastique) depuis la poignée/en-tête
-  // OU depuis n'importe où dans le corps quand le scroll est tout en haut.
+  // Glisser vers le bas pour fermer : suit le doigt au pixel près, depuis
+  // l'en-tête ou depuis le contenu quand il est défilé tout en haut.
   useEffect(() => {
-    const el = sheetRef.current;
-    if (!film || !el) return undefined;
+    const feuille = feuilleRef.current;
+    if (!monte || !feuille) return undefined;
 
     let etat = null;
 
+    function poser(offset) {
+      feuille.style.transition = "none";
+      feuille.style.transform = `translate3d(0,${offset}px,0)`;
+      if (fondRef.current) {
+        fondRef.current.style.transition = "none";
+        fondRef.current.style.opacity = String(Math.max(0, 1 - offset / 420));
+      }
+    }
+
     function onTouchStart(e) {
-      if (e.touches.length !== 1) return;
+      if (e.touches.length !== 1 || fermantRef.current) return;
       const t = e.touches[0];
-      const depuisTete = Boolean(e.target?.closest?.("[data-sheet-handle]"));
       etat = {
         startX: t.clientX,
         startY: t.clientY,
         originY: t.clientY,
-        startTime: Date.now(),
-        depuisTete,
+        depuisTete: Boolean(e.target?.closest?.("[data-sheet-handle]")),
         actif: false,
-        verrouilleScroll: false,
+        bloque: false,
+        offset: 0,
+        dernierY: t.clientY,
+        dernierT: Date.now(),
+        vitesse: 0,
       };
     }
 
@@ -206,24 +492,28 @@ function FicheFilm({ film, onClose, retourEnfantRef, pied = null, zIndex = 1200 
       const dx = Math.abs(t.clientX - etat.startX);
 
       if (!etat.actif) {
-        if (etat.verrouilleScroll) return;
-        if (dx > Math.abs(dy) && dx > 6) { etat.verrouilleScroll = true; return; }
-        const scrollTop = corpsRef.current ? corpsRef.current.scrollTop : 0;
-        if (dy > 6 && (etat.depuisTete || scrollTop <= 1)) {
+        if (etat.bloque) return;
+        if (dx > 8 && dx > Math.abs(dy)) { etat.bloque = true; return; }
+        const enHaut = !corpsRef.current || corpsRef.current.scrollTop <= 1;
+        if (dy > 5 && (etat.depuisTete || enHaut)) {
           etat.actif = true;
           etat.originY = t.clientY;
-          etat.startTime = Date.now();
-        } else if (dy < -6 && !etat.depuisTete) {
-          etat.verrouilleScroll = true;
+        } else if (dy < -5 && !etat.depuisTete) {
+          etat.bloque = true;
+          return;
+        } else {
           return;
         }
       }
 
-      if (etat.actif) {
-        const offset = Math.max(0, t.clientY - etat.originY);
-        if (offset > 0 && e.cancelable) e.preventDefault();
-        sheetY.set(offset);
-      }
+      const maintenant = Date.now();
+      const dt = Math.max(1, maintenant - etat.dernierT);
+      etat.vitesse = (t.clientY - etat.dernierY) / dt;
+      etat.dernierY = t.clientY;
+      etat.dernierT = maintenant;
+      etat.offset = Math.max(0, t.clientY - etat.originY);
+      if (e.cancelable) e.preventDefault();
+      poser(etat.offset);
     }
 
     function onTouchEnd() {
@@ -231,313 +521,233 @@ function FicheFilm({ film, onClose, retourEnfantRef, pied = null, zIndex = 1200 
       const fin = etat;
       etat = null;
       if (!fin.actif) return;
-
-      const offset = sheetY.get();
-      const duree = Math.max(1, Date.now() - fin.startTime);
-      const vitesse = offset / duree; // px/ms
-
-      // Seuil court : 55 px ou un petit coup de pouce rapide vers le bas.
-      if (offset > 55 || (offset > 22 && vitesse > 0.32)) {
-        onClose();
+      // Seuil court : 60 px, ou un simple petit coup de pouce vers le bas.
+      if (fin.offset > 60 || (fin.offset > 14 && fin.vitesse > 0.4)) {
+        fermer();
       } else {
-        animate(sheetY, 0, { type: "spring", stiffness: 520, damping: 38 });
+        feuille.style.transition = `transform 260ms ${EASE_OUVERTURE}`;
+        feuille.style.transform = "translate3d(0,0,0)";
+        if (fondRef.current) {
+          fondRef.current.style.transition = "opacity 260ms ease";
+          fondRef.current.style.opacity = "1";
+        }
       }
     }
 
-    el.addEventListener("touchstart", onTouchStart, { passive: true });
-    el.addEventListener("touchmove", onTouchMove, { passive: false });
-    el.addEventListener("touchend", onTouchEnd, { passive: true });
-    el.addEventListener("touchcancel", onTouchEnd, { passive: true });
+    feuille.addEventListener("touchstart", onTouchStart, { passive: true });
+    feuille.addEventListener("touchmove", onTouchMove, { passive: false });
+    feuille.addEventListener("touchend", onTouchEnd, { passive: true });
+    feuille.addEventListener("touchcancel", onTouchEnd, { passive: true });
     return () => {
-      el.removeEventListener("touchstart", onTouchStart);
-      el.removeEventListener("touchmove", onTouchMove);
-      el.removeEventListener("touchend", onTouchEnd);
-      el.removeEventListener("touchcancel", onTouchEnd);
+      feuille.removeEventListener("touchstart", onTouchStart);
+      feuille.removeEventListener("touchmove", onTouchMove);
+      feuille.removeEventListener("touchend", onTouchEnd);
+      feuille.removeEventListener("touchcancel", onTouchEnd);
     };
-  }, [film, sheetY, onClose]);
+  }, [monte, fermer]);
 
-  // Chargement des détails (1 seul appel TMDB mis en cache)
-  useEffect(() => {
-    if (!film) return undefined;
-    const k = cleMedia(film);
-    if (cacheDetails.has(k)) {
-      setDetails(cacheDetails.get(k));
-      setLoading(false);
-      return undefined;
-    }
-    if (!TMDB_KEY) {
-      setDetails({
-        estTv: typeDe(film) === "tv",
-        synopsis: film.overview || "Aucun synopsis disponible.",
-        genres: null,
-        duree: null,
-        saisons: null,
-        statut: null,
-        note: film.vote_average > 0 ? film.vote_average.toFixed(1) : null,
-        annee: film.release_date?.slice(0, 4) || null,
-        realisateur: null,
-        acteurs: null,
-        trailerKey: null,
-        plateformes: [],
-        aLocationOuAchat: false,
-      });
-      setLoading(false);
-      return undefined;
-    }
-    let annule = false;
-    setDetails(null);
-    setLoading(true);
-    chargerDetailsMedia(film)
-      .then(d => { if (!annule) { setDetails(d); setLoading(false); } })
-      .catch(() => {
-        if (!annule) {
-          setDetails({
-            estTv: typeDe(film) === "tv",
-            synopsis: film.overview || "Impossible de charger les informations.",
-            genres: null,
-            duree: null,
-            saisons: null,
-            statut: null,
-            note: film.vote_average > 0 ? film.vote_average.toFixed(1) : null,
-            annee: film.release_date?.slice(0, 4) || null,
-            realisateur: null,
-            acteurs: null,
-            trailerKey: null,
-            plateformes: [],
-            aLocationOuAchat: false,
-          });
-          setLoading(false);
-        }
-      });
-    return () => { annule = true; };
-  }, [film]);
+  if (!filmAffiche) return null;
+
+  const piedAffiche    = film ? pied : dernierPied.current;
+  const actionsAffiche = film ? actions : dernieresActions.current;
+  const autoTrailer    = film ? lancerTrailer : dernierTrailer.current;
 
   const panneau = (
-    <AnimatePresence>
-      {film && (
-        <>
-          <motion.div
-            key="fiche-backdrop"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.16 }}
-            onClick={onClose}
-            style={{
-              opacity: fondOpacity,
-              position: "fixed", inset: 0,
-              background: "rgba(0,0,0,0.58)",
-              willChange: "opacity",
-              zIndex,
-            }}
-          />
+    <>
+      <div
+        ref={fondRef}
+        onClick={fermer}
+        aria-hidden="true"
+        style={{
+          position: "fixed", inset: 0,
+          background: "rgba(0,0,0,0.6)",
+          opacity: 0,
+          willChange: "opacity",
+          zIndex,
+        }}
+      />
 
-          <motion.div
-            ref={sheetRef}
-            key="fiche-sheet"
-            id={`details-${cle}`}
-            role="dialog"
-            aria-modal="true"
-            aria-label={`Détails de ${film.title}`}
-            exit={{ y: "100%" }}
-            transition={{ duration: 0.18, ease: [0.32, 0, 0.67, 0] }}
-            onClick={e => e.stopPropagation()}
-            style={{
-              y: sheetY,
-              willChange: "transform",
-              position: "fixed",
-              left: 0, right: 0, bottom: 0,
-              zIndex: zIndex + 1,
-              background: "var(--surface)",
-              borderRadius: "22px 22px 0 0",
-              boxShadow: "0 -6px 32px rgba(0,0,0,0.4)",
-              maxHeight: "88vh",
-              maxWidth: "650px",
-              margin: "0 auto",
-              display: "flex",
-              flexDirection: "column",
-            }}
-          >
-            {/* Poignée + en-tête fixe : zone de glissement direct vers le bas */}
-            <div data-sheet-handle="true" style={{ flexShrink: 0, touchAction: "none" }}>
-              <div style={{ display: "flex", justifyContent: "center", padding: "12px 0 8px", cursor: "grab" }}>
-                <div style={{ width: "44px", height: "4.5px", borderRadius: "99px", background: "var(--border-2)" }} />
+      <div
+        ref={feuilleRef}
+        id={`details-${cle}`}
+        role="dialog"
+        aria-modal="true"
+        aria-label={`Détails de ${filmAffiche.title}`}
+        onClick={e => e.stopPropagation()}
+        style={{
+          position: "fixed",
+          left: 0, right: 0, bottom: 0,
+          zIndex: zIndex + 1,
+          background: "var(--surface)",
+          borderRadius: "22px 22px 0 0",
+          boxShadow: "0 -6px 28px rgba(0,0,0,0.35)",
+          height: "min(88vh, 900px)",
+          maxWidth: "650px",
+          margin: "0 auto",
+          display: "flex",
+          flexDirection: "column",
+          transform: "translate3d(0,100%,0)",
+          willChange: "transform",
+          backfaceVisibility: "hidden",
+          WebkitBackfaceVisibility: "hidden",
+          contain: "layout paint",
+        }}
+      >
+        {/* Poignée + en-tête : zone de glissement direct vers le bas */}
+        <div data-sheet-handle="true" style={{ flexShrink: 0, touchAction: "none" }}>
+          <div style={{ display: "flex", justifyContent: "center", padding: "10px 0 8px", cursor: "grab" }}>
+            <div style={{ width: "44px", height: "5px", borderRadius: "99px", background: "var(--border-2)" }} />
+          </div>
+
+          <div style={{
+            display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px",
+            padding: "0 16px 14px 20px", borderBottom: "1px solid var(--divider)",
+          }}>
+            <div style={{ minWidth: 0 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                <p style={{
+                  margin: 0, fontSize: "var(--t-lg)", fontWeight: "700", color: "var(--text)",
+                  lineHeight: 1.25,
+                }}>{filmAffiche.title}</p>
+                {estTv && (
+                  <span style={{
+                    background: "var(--accent-doux)", color: "var(--accent-txt)",
+                    borderRadius: "var(--r-pill)", padding: "2px 9px",
+                    fontSize: "11px", fontWeight: "800", letterSpacing: "0.04em",
+                  }}>SÉRIE</span>
+                )}
               </div>
-
-              <div style={{
-                display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px",
-                padding: "0 20px 16px", borderBottom: "1px solid var(--divider)",
-              }}>
-                <div style={{ minWidth: 0 }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
-                    <p style={{
-                      margin: 0, fontSize: "var(--t-lg)", fontWeight: "700", color: "var(--text)",
-                      lineHeight: 1.25,
-                    }}>{film.title}</p>
-                    {estTv && (
-                      <span style={{
-                        background: "var(--accent-doux)", color: "var(--accent-txt)",
-                        borderRadius: "var(--r-pill)", padding: "2px 9px",
-                        fontSize: "11px", fontWeight: "800", letterSpacing: "0.04em",
-                      }}>SÉRIE</span>
-                    )}
-                  </div>
-                  {(details?.annee || film.release_date) && (
-                    <p style={{ margin: "2px 0 0", fontSize: "var(--t-sm)", color: "var(--text-3)" }}>
-                      {details?.annee || film.release_date.slice(0, 4)}
-                    </p>
-                  )}
-                </div>
-                <button
-                  ref={closeRef}
-                  onClick={onClose}
-                  aria-label="Fermer"
-                  style={{
-                    background: "var(--surface-3)", border: "none", color: "var(--text-2)",
-                    borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center",
-                    cursor: "pointer", minWidth: "var(--touch)", minHeight: "var(--touch)", flexShrink: 0,
-                  }}
-                >
-                  <IconeCroix taille={16} />
-                </button>
-              </div>
-            </div>
-
-            {/* Corps défilant */}
-            <div
-              ref={corpsRef}
-              style={{
-                overflowY: "auto",
-                overscrollBehaviorY: "contain",
-                padding: "20px 20px calc(28px + env(safe-area-inset-bottom))",
-                flex: 1,
-                WebkitOverflowScrolling: "touch",
-              }}
-            >
-              {pied && <div style={{ marginBottom: "20px" }}>{pied}</div>}
-
-              {loading ? (
-                <div role="status" style={{ display: "flex", justifyContent: "center", padding: "32px 0" }}>
-                  <div style={{ width: "30px", height: "30px", border: "3px solid var(--border-2)", borderTopColor: "var(--accent)", borderRadius: "50%", animation: "spin 0.8s linear infinite" }} />
-                </div>
-              ) : details && (
-                <>
-                  {/* Pastilles méta */}
-                  <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", marginBottom: "20px" }}>
-                    {[
-                      details.annee,
-                      details.saisons,
-                      details.statut,
-                      details.duree,
-                      details.note && `★ ${details.note}`,
-                    ].filter(Boolean).map(tag => (
-                      <span key={tag} style={{
-                        background: "var(--surface-3)", border: "1px solid var(--border)",
-                        borderRadius: "var(--r-lg)", padding: "5px 12px",
-                        fontSize: "var(--t-sm)", color: "var(--text-2)", fontWeight: "500",
-                      }}>{tag}</span>
-                    ))}
-                  </div>
-
-                  {/* Plateformes de streaming en France */}
-                  <div style={{ marginBottom: "20px" }}>
-                    <Label>OÙ REGARDER EN FRANCE</Label>
-                    {details.plateformes.length > 0 ? (
-                      <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
-                        {details.plateformes.map(pf => (
-                          <span key={pf.id} style={{
-                            display: "inline-flex", alignItems: "center", gap: "7px",
-                            background: "var(--surface-2)", border: "1px solid var(--border)",
-                            borderRadius: "var(--r-pill)", padding: "5px 12px 5px 6px",
-                            fontSize: "var(--t-xs)", fontWeight: "600", color: "var(--text-2)",
-                          }}>
-                            {pf.logo && (
-                              <img
-                                src={`https://image.tmdb.org/t/p/w45${pf.logo}`}
-                                alt=""
-                                aria-hidden="true"
-                                style={{ width: "22px", height: "22px", borderRadius: "6px", objectFit: "cover", display: "block" }}
-                              />
-                            )}
-                            {pf.nom}
-                          </span>
-                        ))}
-                      </div>
-                    ) : (
-                      <p style={{ margin: 0, fontSize: "var(--t-xs)", color: "var(--text-3)" }}>
-                        {details.aLocationOuAchat
-                          ? "Disponible uniquement en location ou à l'achat en France."
-                          : "Non inclus dans un abonnement streaming en France."}
-                      </p>
-                    )}
-                  </div>
-
-                  {/* Bande-annonce cliquable vers YouTube */}
-                  {details.trailerKey && (
-                    <div style={{ marginBottom: "20px" }}>
-                      <Label>BANDE-ANNONCE</Label>
-                      <a
-                        href={`https://www.youtube.com/watch?v=${details.trailerKey}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        aria-label={`Voir la bande-annonce de ${film.title} sur YouTube`}
-                        style={{
-                          position: "relative", display: "block", paddingBottom: "56.25%",
-                          borderRadius: "var(--r-md)", overflow: "hidden", background: "#0b0e14",
-                          textDecoration: "none", boxShadow: "var(--shadow-md)",
-                        }}
-                      >
-                        <img
-                          src={`https://i.ytimg.com/vi/${details.trailerKey}/hqdefault.jpg`}
-                          alt=""
-                          style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", display: "block" }}
-                        />
-                        <div style={{
-                          position: "absolute", inset: 0,
-                          background: "linear-gradient(to top, rgba(0,0,0,0.72), rgba(0,0,0,0.18) 55%, rgba(0,0,0,0.28))",
-                          display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "10px",
-                        }}>
-                          <span style={{
-                            width: "56px", height: "56px", borderRadius: "50%",
-                            background: "linear-gradient(145deg, #ff3b30, #dc2626)",
-                            color: "#fff", display: "flex", alignItems: "center", justifyContent: "center",
-                            boxShadow: "0 8px 24px rgba(220,38,38,0.5)",
-                          }}>
-                            <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                              <path d="M8 5.14v14l11-7-11-7z" />
-                            </svg>
-                          </span>
-                          <span style={{
-                            background: "rgba(0,0,0,0.72)", color: "#fff",
-                            border: "1px solid rgba(255,255,255,0.22)",
-                            borderRadius: "var(--r-pill)", padding: "5px 14px",
-                            fontSize: "var(--t-xs)", fontWeight: "700",
-                          }}>
-                            Voir sur YouTube
-                          </span>
-                        </div>
-                      </a>
-                    </div>
-                  )}
-
-                  <Section label="GENRES" value={details.genres} />
-
-                  <div style={{ marginBottom: "20px" }}>
-                    <Label>SYNOPSIS</Label>
-                    <p style={{ margin: 0, fontSize: "var(--t-sm)", lineHeight: "1.65", color: "var(--text-2)" }}>
-                      {details.synopsis}
-                    </p>
-                  </div>
-
-                  <Section label={estTv ? "CRÉATION" : "RÉALISATEUR"} value={details.realisateur} />
-                  <Section label="ACTEURS" value={details.acteurs} />
-                </>
+              {(details?.annee || filmAffiche.release_date) && (
+                <p style={{ margin: "2px 0 0", fontSize: "var(--t-sm)", color: "var(--text-3)" }}>
+                  {details?.annee || filmAffiche.release_date.slice(0, 4)}
+                </p>
               )}
             </div>
-          </motion.div>
-        </>
-      )}
-    </AnimatePresence>
+            <button
+              ref={closeRef}
+              onClick={fermer}
+              aria-label="Fermer"
+              style={{
+                background: "var(--surface-3)", border: "none", color: "var(--text-2)",
+                borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center",
+                cursor: "pointer", minWidth: "var(--touch)", minHeight: "var(--touch)", flexShrink: 0,
+              }}
+            >
+              <IconeCroix taille={16} />
+            </button>
+          </div>
+        </div>
+
+        {/* Corps défilant */}
+        <div
+          ref={corpsRef}
+          style={{
+            overflowY: "auto",
+            overscrollBehaviorY: "contain",
+            padding: actionsAffiche
+              ? "18px 20px 20px"
+              : "18px 20px calc(28px + env(safe-area-inset-bottom))",
+            flex: 1,
+            minHeight: 0,
+            WebkitOverflowScrolling: "touch",
+          }}
+        >
+          {piedAffiche && <div style={{ marginBottom: "20px" }}>{piedAffiche}</div>}
+
+          {loading || !details ? (
+            <Squelette />
+          ) : (
+            <>
+              {suiviEpisodes && estTv && <SuiviEpisodes key={cle} serie={filmAffiche} details={details} />}
+
+              {/* Bande-annonce en tête : c'est ce qu'on veut voir en premier */}
+              {details.trailerKey && (
+                <LecteurBandeAnnonce
+                  trailerKey={details.trailerKey}
+                  titre={filmAffiche.title}
+                  autoPlay={autoTrailer}
+                />
+              )}
+
+              {/* Pastilles méta */}
+              <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", marginBottom: "20px" }}>
+                {[
+                  details.annee,
+                  details.saisons,
+                  details.statut,
+                  details.duree,
+                  details.note && `★ ${details.note}`,
+                ].filter(Boolean).map(tag => (
+                  <span key={tag} style={{
+                    background: "var(--surface-3)", border: "1px solid var(--border)",
+                    borderRadius: "var(--r-lg)", padding: "5px 12px",
+                    fontSize: "var(--t-sm)", color: "var(--text-2)", fontWeight: "500",
+                  }}>{tag}</span>
+                ))}
+              </div>
+
+              {/* Plateformes de streaming en France */}
+              <div style={{ marginBottom: "20px" }}>
+                <Label>OÙ REGARDER EN FRANCE</Label>
+                {details.plateformes.length > 0 ? (
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
+                    {details.plateformes.map(pf => (
+                      <span key={pf.id} style={{
+                        display: "inline-flex", alignItems: "center", gap: "7px",
+                        background: "var(--surface-2)", border: "1px solid var(--border)",
+                        borderRadius: "var(--r-pill)", padding: "5px 12px 5px 6px",
+                        fontSize: "var(--t-xs)", fontWeight: "600", color: "var(--text-2)",
+                      }}>
+                        {pf.logo && (
+                          <img
+                            src={`https://image.tmdb.org/t/p/w45${pf.logo}`}
+                            alt=""
+                            aria-hidden="true"
+                            decoding="async"
+                            style={{ width: "22px", height: "22px", borderRadius: "6px", objectFit: "cover", display: "block" }}
+                          />
+                        )}
+                        {pf.nom}
+                      </span>
+                    ))}
+                  </div>
+                ) : (
+                  <p style={{ margin: 0, fontSize: "var(--t-xs)", color: "var(--text-3)" }}>
+                    {details.aLocationOuAchat
+                      ? "Disponible uniquement en location ou à l'achat en France."
+                      : "Non inclus dans un abonnement streaming en France."}
+                  </p>
+                )}
+              </div>
+
+              <Section label="GENRES" value={details.genres} />
+
+              <div style={{ marginBottom: "20px" }}>
+                <Label>SYNOPSIS</Label>
+                <p style={{ margin: 0, fontSize: "var(--t-sm)", lineHeight: "1.65", color: "var(--text-2)" }}>
+                  {details.synopsis}
+                </p>
+              </div>
+
+              <Section label={estTv ? "CRÉATION" : "RÉALISATEUR"} value={details.realisateur} />
+              <Section label="ACTEURS" value={details.acteurs} />
+            </>
+          )}
+        </div>
+
+        {/* Décision sans quitter la fiche (depuis Découvrir) */}
+        {actionsAffiche && (
+          <div style={{
+            flexShrink: 0,
+            padding: "12px 20px calc(12px + env(safe-area-inset-bottom))",
+            borderTop: "1px solid var(--divider)",
+            background: "var(--surface)",
+          }}>
+            {actionsAffiche}
+          </div>
+        )}
+      </div>
+    </>
   );
 
   return createPortal(panneau, document.body);

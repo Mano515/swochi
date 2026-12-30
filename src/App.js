@@ -15,6 +15,8 @@ import Onboarding   from "./Onboarding";
 import ErrorBoundary from "./ErrorBoundary";
 import SplashScreen from "./SplashScreen";
 import Recherche    from "./Recherche";
+import Suivi        from "./EcranSuivi";
+import { SuiviContext, jourLocal, useSuivi } from "./suiviDonnees";
 import { useBoutonRetour, vibrer } from "./native";
 import { ICONES_NAV, IconeSoleil, IconeLune, IconeCroix, IconeOeil, IconeCoeur, IconeRetour, IconeRecherche, IconeFleche } from "./Icones";
 import PanneauFiltres, { BoutonFiltres } from "./PanneauFiltres";
@@ -29,6 +31,7 @@ import { prechargerImagesMedia } from "./mediaImages";
 const TMDB_KEY = process.env.REACT_APP_TMDB_KEY;
 
 const NAV_ITEMS = [
+  { key: "suivi", label: "Suivi" },
   { key: "swipe", label: "Découvrir" },
   { key: "match", label: "Amis"      },
   { key: "mesfilms", label: "Mes listes" },
@@ -230,6 +233,31 @@ function App() {
     toastTimer.current = setTimeout(() => setToast(null), 4000);
   }
 
+  // ── Suivi des épisodes et dates de visionnage ───────────────────────────────
+
+  const suiviBase = useSuivi(user?.uid || null, () =>
+    afficherToast("Suivi gardé sur cet appareil : synchronisation impossible pour l'instant."));
+
+  // Cocher un épisode met la série « En cours », sauf si elle est déjà rangée dans Déjà vu.
+  function suivreSerie(serie) {
+    const cm = cleMedia(serie);
+    const dans = cle => listes[cle].some(f => cleMedia(f) === cm);
+    if (dans("enCours") || dans("dejavu")) return;
+    const de = ["aVoir", "pasInteresse"].find(dans);
+    if (de) handleDeplacer(serie, de, "enCours");
+    else ajouterFilmDansListe(serie, "enCours");
+  }
+
+  const suivi = {
+    ...suiviBase,
+    marquer: (serie, episodes, date) => { suiviBase.marquer(serie, episodes, date); suivreSerie(serie); },
+  };
+
+  // À l'ouverture, on arrive sur Suivi dès qu'une série est en cours.
+  function choisirOngletDepart(l) {
+    if (l.enCours.some(f => typeDe(f) === "tv")) setOnglet("suivi");
+  }
+
   // Précharge les affiches suivantes + les photos de scènes des 2 prochaines cartes
   // pour un changement d'image instantané au tap gauche/droite.
   useEffect(() => {
@@ -359,6 +387,7 @@ function App() {
         const idsDejaSwiped = clesSwipesDe(listesFusionnees);
 
         setListes(listesFusionnees);
+        choisirOngletDepart(listesFusionnees);
         majDejaSwiped(idsDejaSwiped);
         setUsername(snap.data().username);
 
@@ -382,6 +411,7 @@ function App() {
     const savedSwiped = migrerSwipes(lireStockageJson("swochi_guest_swiped", []));
 
     setListes(savedListes);
+    choisirOngletDepart(savedListes);
     majDejaSwiped(savedSwiped);
     setIndex(0);
     setFilms([]);
@@ -658,6 +688,10 @@ function App() {
     };
     setListes(newListes);
     sauvegarderListes(newListes, dejaSwiped);
+    // Un film « À voir » qui passe en « Déjà vu » vient d'être regardé (date modifiable dans la fiche).
+    if (de === "aVoir" && vers === "dejavu" && typeDe(film) === "movie" && !suiviBase.entrees[cm]?.vuLe) {
+      suiviBase.daterFilm(film, jourLocal());
+    }
   }
 
   // Supprime un titre d'une liste (depuis "Mes listes")
@@ -766,6 +800,7 @@ function App() {
   const filmSuivant = films[index + 1];
 
   return (
+    <SuiviContext.Provider value={suivi}>
     <div className={`no-select app-shell${onglet === "swipe" ? " app-shell--swipe" : ""}`}>
 
       {/* Fond ambiant : poster du film courant, très flouté */}
@@ -1089,6 +1124,20 @@ function App() {
             </div>
           )}
 
+          {onglet === "suivi" && (
+            <div className="onglet-content">
+              <ErrorBoundary>
+                <Suivi
+                  series={listes.enCours}
+                  onRanger={s => handleDeplacer(s, "enCours", "dejavu")}
+                  onRechercher={() => setRechercheOuverte(true)}
+                  onDecouvrir={() => setOnglet("swipe")}
+                  retourEnfantRef={retourEnfantRef}
+                />
+              </ErrorBoundary>
+            </div>
+          )}
+
           {onglet === "match" && (
             <div className="onglet-content">
               <ErrorBoundary>
@@ -1187,6 +1236,7 @@ function App() {
         </div>
       )}
     </div>
+    </SuiviContext.Provider>
   );
 }
 

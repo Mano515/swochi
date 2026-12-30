@@ -3,6 +3,8 @@ import { IconeRecherche, IconeInfo, IconeCoeur, IconePlay, IconeOeil, IconeCroix
 import { cleMedia, typeDe } from "./filtres";
 import FicheFilm from "./FicheFilm";
 import { vibrer } from "./native";
+import { ChampDate } from "./SuiviEpisodes";
+import { jourLocal, useSuiviContexte } from "./suiviDonnees";
 
 const ONGLETS = [
   { key: "aVoir",        label: "À voir",   Icone: IconeCoeur, couleur: "var(--green-txt)" },
@@ -33,6 +35,8 @@ export const AVIS_OPTIONS = [
 const EMOJI_AVIS = Object.fromEntries(AVIS_OPTIONS.map(a => [a.key, a.emoji]));
 
 function ActionsFilm({ film, ongletActif, onDeplacer, onSupprimer, onNoter, onFermer }) {
+  const suivi = useSuiviContexte();
+  const vuLe = suivi?.entrees[cleMedia(film)]?.vuLe;
   return (
     <div style={{
       background: "var(--surface-2)",
@@ -82,6 +86,17 @@ function ActionsFilm({ film, ongletActif, onDeplacer, onSupprimer, onNoter, onFe
               );
             })}
           </div>
+        </div>
+      )}
+
+      {/* Date de visionnage d'un film (celles d'une série se règlent par épisode) */}
+      {suivi && ongletActif === "dejavu" && typeDe(film) === "movie" && (
+        <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap", fontSize: "var(--t-sm)", color: "var(--text)" }}>
+          <span style={{ fontWeight: "700" }}>Vu le</span>
+          <ChampDate valeur={vuLe} etiquette={`Date de visionnage de ${film.title}`} onChange={d => suivi.daterFilm(film, d)} />
+          {!vuLe && (
+            <button type="button" className="suivi-btn" onClick={() => { vibrer("leger"); suivi.daterFilm(film, jourLocal()); }}>Aujourd'hui</button>
+          )}
         </div>
       )}
 
@@ -153,8 +168,12 @@ function MesFilms({ listes, onDeplacer, onSupprimer, onNoter, isGuest, retourEnf
       : filmsFiltres;
 
   // On retrouve l'objet à jour dans la liste (pour que le clic sur un avis reflète l'état immédiatement).
-  const filmDetail = filmDetailCle
-    ? listeOnglet.find(f => cleMedia(f) === filmDetailCle) || null
+  // Cocher un épisode peut déplacer la série dans « En cours » : la fiche reste ouverte.
+  const ongletDetail = filmDetailCle
+    ? [ongletActif, ...ONGLETS.map(o => o.key)].find(k => (listes[k] || []).some(f => cleMedia(f) === filmDetailCle))
+    : null;
+  const filmDetail = ongletDetail
+    ? listes[ongletDetail].find(f => cleMedia(f) === filmDetailCle)
     : null;
 
   function tirerAuSort() {
@@ -170,12 +189,13 @@ function MesFilms({ listes, onDeplacer, onSupprimer, onNoter, isGuest, retourEnf
 
       <FicheFilm
         film={filmDetail}
+        suiviEpisodes
         onClose={() => setFilmDetailCle(null)}
         retourEnfantRef={retourEnfantRef}
         pied={filmDetail && (
           <ActionsFilm
             film={filmDetail}
-            ongletActif={ongletActif}
+            ongletActif={ongletDetail}
             onDeplacer={(f, de, vers) => {
               if (filmTire && cleMedia(filmTire) === cleMedia(f)) setFilmTire(null);
               onDeplacer(f, de, vers);

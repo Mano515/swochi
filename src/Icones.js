@@ -216,6 +216,7 @@ export const IconeFleche = ({ vers = "droite", taille = 20, ...reste }) => {
 
 // Table de correspondance utilisée par les deux menus
 export const ICONES_NAV = {
+  suivi:    IconePlay,
   swipe:    IconeDecouvrir,
   match:    IconeAmis,
   mesfilms: IconeFilms,

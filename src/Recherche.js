@@ -327,6 +327,7 @@ export default function Recherche({ onFermer, listes, onAVoir, onEnCours, onPasI
 
       <FicheFilm
         film={filmDetail}
+        suiviEpisodes
         onClose={() => setFilmDetail(null)}
         retourEnfantRef={retourEnfantRef}
         zIndex={1200}

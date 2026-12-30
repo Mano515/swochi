@@ -5,6 +5,7 @@ import { useTheme } from "./ThemeContext";
 import { ICONES_NAV, IconeSoleil, IconeLune, IconeCroix } from "./Icones";
 
 const ONGLETS_COMPLET = [
+  { key: "suivi", label: "Suivi" },
   { key: "swipe", label: "Découvrir" },
   { key: "match", label: "Amis"      },
   { key: "mesfilms", label: "Mes listes" },
