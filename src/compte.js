@@ -4,7 +4,7 @@ import { FirebaseAuthentication } from "@capacitor-firebase/authentication";
 import {
   EmailAuthProvider, GoogleAuthProvider, deleteUser, reauthenticateWithCredential, reauthenticateWithPopup,
 } from "firebase/auth";
-import { collection, deleteDoc, doc, getDocs, query, where, writeBatch } from "firebase/firestore";
+import { collection, deleteDoc, doc, getDocsFromServer, query, where, writeBatch } from "firebase/firestore";
 import { auth, db } from "./firebase";
 import { estNatif } from "./native";
 
@@ -34,9 +34,9 @@ async function supprimerTout(refs) {
 export async function supprimerDonnees(uid, username) {
   const demandes = collection(db, "friendRequests");
   const [envoyees, recues, suivi] = await Promise.all([
-    getDocs(query(demandes, where("fromUid", "==", uid))),
-    getDocs(query(demandes, where("toUid", "==", uid))),
-    getDocs(collection(db, "users", uid, "suivi")),
+    getDocsFromServer(query(demandes, where("fromUid", "==", uid))),
+    getDocsFromServer(query(demandes, where("toUid", "==", uid))),
+    getDocsFromServer(collection(db, "users", uid, "suivi")),
   ]);
   await deleteDoc(doc(db, "partage", uid)); // plus personne ne lit la liste pendant la suite
   await supprimerTout([...envoyees.docs, ...recues.docs, ...suivi.docs].map(d => d.ref));

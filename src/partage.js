@@ -9,7 +9,7 @@
    a invitées et celles dont il a accepté la demande.
 ══════════════════════════════════════════════════ */
 
-import { collection, doc, getDoc, getDocs, query, setDoc, updateDoc, where, writeBatch } from "firebase/firestore";
+import { collection, doc, getDoc, getDocsFromServer, query, setDoc, updateDoc, where, writeBatch } from "firebase/firestore";
 import { db } from "./firebase";
 import { cleMedia } from "./filtres";
 
@@ -61,6 +61,33 @@ export function ecrireAttente(uid, ops) {
   } catch { /* stockage plein : l'écriture en ligne reste tentée */ }
 }
 
+// ─── Copie locale du compte ───────────────────────────────────────────────────
+// Dernier état confirmé par le serveur, pour ouvrir l'app sans réseau. Les
+// modifications en attente n'y sont pas : elles se rejouent par-dessus.
+
+const PREFIXE_COPIE = "swochi_compte_";
+
+export function lireCopie(uid) {
+  try {
+    const v = JSON.parse(localStorage.getItem(PREFIXE_COPIE + uid) || "null");
+    return v?.username && v.listes ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+export function ecrireCopie(uid, username, listes) {
+  try { localStorage.setItem(PREFIXE_COPIE + uid, JSON.stringify({ username, listes })); }
+  catch { /* stockage plein : l'ancienne copie reste valable */ }
+}
+
+/** À la déconnexion : les listes d'un compte ne restent pas sur l'appareil. */
+export function effacerCopies() {
+  try {
+    for (const cle of Object.keys(localStorage)) if (cle.startsWith(PREFIXE_COPIE)) localStorage.removeItem(cle);
+  } catch { /* stockage indisponible */ }
+}
+
 // ─── Écritures ────────────────────────────────────────────────────────────────
 
 /** Listes privées et copie partagée partent ensemble : jamais l'une sans l'autre. */
@@ -71,12 +98,14 @@ export function enregistrerListes(uid, listes, avecPartage) {
   return lot.commit();
 }
 
-/** Aligne la liste des personnes autorisées à lire mon partage. */
+/** Aligne la liste des personnes autorisées à lire mon partage.
+    Toujours depuis le serveur : hors ligne, getDocs rend une liste vide sans
+    erreur, et tous les amis perdraient l'accès au retour du réseau. */
 export async function majAmis(uid) {
   const demandes = collection(db, "friendRequests");
   const [envoyees, recues] = await Promise.all([
-    getDocs(query(demandes, where("fromUid", "==", uid))),
-    getDocs(query(demandes, where("toUid", "==", uid), where("status", "==", "accepted"))),
+    getDocsFromServer(query(demandes, where("fromUid", "==", uid))),
+    getDocsFromServer(query(demandes, where("toUid", "==", uid), where("status", "==", "accepted"))),
   ]);
   const amis = [...new Set([
     ...envoyees.docs.map(d => d.data().toUid),

@@ -15,7 +15,9 @@ import Onboarding   from "./Onboarding";
 import ErrorBoundary from "./ErrorBoundary";
 import SplashScreen from "./SplashScreen";
 import Recherche    from "./Recherche";
-import { differences, ecrireAttente, enregistrerListes, lireAttente, preparerPartage, rejouer } from "./partage";
+import {
+  differences, ecrireAttente, ecrireCopie, effacerCopies, enregistrerListes, lireAttente, lireCopie, preparerPartage, rejouer,
+} from "./partage";
 import Suivi        from "./EcranSuivi";
 import { SuiviContext, estVu, jourLocal, useSuivi } from "./suiviDonnees";
 import { fusionnerImport } from "./importDonnees";
@@ -41,6 +43,9 @@ const NAV_ITEMS = [
   { key: "mesfilms", label: "Mes listes" },
   { key: "profil", label: "Profil"    },
 ];
+
+const DELAI_COPIE_MS = 4000;    // réseau trop lent : on ouvre sur la copie locale
+const DELAI_REESSAI_MS = 30000;
 
 const LISTES_VIDES = { aVoir: [], enCours: [], pasInteresse: [], dejavu: [] };
 
@@ -174,6 +179,8 @@ function App() {
   const [loadingUserData, setLoadingUserData] = useState(false);  // true pendant le fetch Firestore
   const [erreurUserData, setErreurUserData]   = useState(false);  // true si getDoc a échoué (réseau)
   const [tentativeUser, setTentativeUser]     = useState(0);
+  const [surCopie, setSurCopie]               = useState(false);  // ouvert sur la copie locale, compte pas encore joint
+  const [retourReseau, setRetourReseau]       = useState(0);
   const [isGuest, setIsGuest]             = useState(true);
 
   // Catalogue Films & Séries
@@ -224,11 +231,17 @@ function App() {
   const loadingFilmsRef  = useRef(false);     // évite les préchargements concurrents
   const saveEnCoursRef   = useRef(false);     // sérialise les sauvegardes Firestore
   const saveEnAttenteRef = useRef(null);
+  const surCopieRef = useRef(false);          // même information, lisible tout de suite
   const listesConfirmeesRef = useRef(LISTES_VIDES); // dernier état des listes confirmé par Firestore
 
   function majDejaSwiped(listeCles) {
     dejaSwipedRef.current = new Set(listeCles);
     setDejaSwiped(listeCles);
+  }
+
+  function majSurCopie(v) {
+    surCopieRef.current = v;
+    setSurCopie(v);
   }
 
   // ── Utilitaires ─────────────────────────────────────────────────────────────
@@ -337,6 +350,8 @@ function App() {
         setMenuOuvert(false);
       } else {
         // Déconnexion : repasser en mode invité
+        effacerCopies();
+        majSurCopie(false);
         setIsGuest(true);
         setUsername(null);
         setListes(LISTES_VIDES);
@@ -374,17 +389,45 @@ function App() {
     if (!user) return;
     setIsGuest(false);
     setErreurUserData(false);
-    setLoadingUserData(true);
+    // Déjà ouvert sur la copie locale : la reprise se fait sans masquer l'écran.
+    if (!surCopieRef.current) setLoadingUserData(true);
+    let annule = false;
     const guestListes = lireStockageJson("swochi_guest_listes", null);
+
+    // Rien n'est écrit en ligne tant que le compte n'est pas joint : la copie
+    // peut être ancienne et écraserait ce qu'un autre appareil a changé.
+    function ouvrirCopie() {
+      if (annule || surCopieRef.current) return surCopieRef.current;
+      const copie = lireCopie(user.uid);
+      if (!copie) return false;
+      const base = normaliserListes(copie.listes);
+      const locales = rejouer(base, lireAttente(user.uid));
+      listesConfirmeesRef.current = base;
+      majSurCopie(true);
+      setListes(locales);
+      listesRef.current = locales;
+      choisirOngletDepart(locales);
+      majDejaSwiped(clesSwipesDe(locales));
+      setUsername(copie.username);
+      setLoadingUserData(false);
+      chargerFilms(parseInt(localStorage.getItem(clePage(mediaActif)) || "1", 10), clesSwipesDe(locales), [], filtres, grainesReco(locales, mediaActif), mediaActif);
+      return true;
+    }
+    const secours = setTimeout(ouvrirCopie, navigator.onLine === false ? 0 : DELAI_COPIE_MS);
 
     getDoc(doc(db, "users", user.uid))
       .catch(() => {
+        if (annule || ouvrirCopie()) return null;
         setErreurUserData(true);
         afficherToast("Impossible de charger vos données. Vérifiez votre connexion.");
         return null;
       })
       .then(async snap => {
+        clearTimeout(secours);
+        if (annule) return;
         if (!snap) { setLoadingUserData(false); return; }
+        const depuisCopie = surCopieRef.current;
+        majSurCopie(false);
 
         const aUnPseudo = snap.exists() && Boolean(snap.data().username);
         const listesBase = normaliserListes(snap.exists() ? snap.data().listes : null);
@@ -402,7 +445,9 @@ function App() {
 
         // Compte existant : on fusionne d'éventuels swipes faits en mode invité.
         // Les modifications restées sans réseau à la dernière fermeture sont rejouées d'abord.
-        const attente = lireAttente(user.uid);
+        const attente = depuisCopie
+          ? differences(listesConfirmeesRef.current, listesRef.current)
+          : lireAttente(user.uid);
         const fusion = fusionnerListes(rejouer(listesBase, attente), guestListes);
         const listesFusionnees = fusion.listes;
         const modifie = fusion.modifie || attente.length > 0;
@@ -411,6 +456,7 @@ function App() {
         listesInviteRef.current = null;
 
         listesConfirmeesRef.current = listesBase;
+        ecrireCopie(user.uid, snap.data().username, listesBase);
         if (modifie) saveListes(listesFusionnees, user.uid);
         // `amis` absent : compte d'avant la séparation privé / partagé.
         if (!snap.data().amis) {
@@ -421,9 +467,13 @@ function App() {
         const idsDejaSwiped = clesSwipesDe(listesFusionnees);
 
         setListes(listesFusionnees);
-        choisirOngletDepart(listesFusionnees);
         majDejaSwiped(idsDejaSwiped);
         setUsername(snap.data().username);
+        if (depuisCopie) { // l'écran est déjà en cours d'utilisation : on n'y touche pas
+          setRetourReseau(n => n + 1);
+          return;
+        }
+        choisirOngletDepart(listesFusionnees);
 
         const pageRestauree = parseInt(localStorage.getItem(clePage(mediaActif)) || "1", 10);
         chargerFilms(pageRestauree, idsDejaSwiped, [], filtres, grainesReco(listesFusionnees, mediaActif), mediaActif);
@@ -431,7 +481,31 @@ function App() {
 
         setLoadingUserData(false);
       });
+    return () => { annule = true; clearTimeout(secours); };
   }, [user, tentativeUser]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Sur la copie locale : on retente dès que le réseau ou l'app revient.
+  useEffect(() => {
+    if (!surCopie) return undefined;
+    const retenter = () => { if (document.visibilityState === "visible" && navigator.onLine !== false) setTentativeUser(n => n + 1); };
+    const minuteur = setInterval(retenter, DELAI_REESSAI_MS);
+    window.addEventListener("online", retenter);
+    document.addEventListener("visibilitychange", retenter);
+    return () => {
+      clearInterval(minuteur);
+      window.removeEventListener("online", retenter);
+      document.removeEventListener("visibilitychange", retenter);
+    };
+  }, [surCopie]);
+
+  // Compte rejoint : la pile de Découvrir n'avait rien pu charger.
+  useEffect(() => {
+    if (retourReseau && !films.length) relancerCatalogue();
+  }, [retourReseau]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  function relancerCatalogue() {
+    chargerFilms(parseInt(localStorage.getItem(clePage(mediaActif)) || "1", 10), dejaSwiped, [], filtres, grainesReco(listes, mediaActif), mediaActif);
+  }
 
   // ── Mode invité ──────────────────────────────────────────────────────────────
   // Déclenché quand isGuest passe à true ET que Firebase a confirmé qu'il n'y a pas de compte.
@@ -557,7 +631,7 @@ function App() {
       localStorage.setItem(clePage(mediaType), String(pageCourante));
     } catch (e) {
       console.error("Erreur chargement catalogue:", e);
-      afficherToast("Impossible de charger le catalogue. Vérifiez votre connexion.");
+      if (!surCopieRef.current) afficherToast("Impossible de charger le catalogue. Vérifiez votre connexion.");
     } finally {
       if (monId === fetchIdRef.current) {
         loadingFilmsRef.current = false;
@@ -573,6 +647,7 @@ function App() {
   async function saveListes(newListes, uid = isGuest ? null : user?.uid) {
     if (!uid) return;
     ecrireAttente(uid, differences(listesConfirmeesRef.current, newListes));
+    if (surCopieRef.current) return; // rejoué quand le compte sera joint
     saveEnAttenteRef.current = newListes;
     if (saveEnCoursRef.current) return;
     saveEnCoursRef.current = true;
@@ -582,6 +657,8 @@ function App() {
         saveEnAttenteRef.current = null;
         await enregistrerListes(uid, compacterListes(aEcrire), aEcrire.aVoir !== listesConfirmeesRef.current.aVoir);
         listesConfirmeesRef.current = aEcrire;
+        const pseudo = username || lireCopie(uid)?.username; // au chargement, `username` n'est pas encore posé
+        if (pseudo) ecrireCopie(uid, pseudo, compacterListes(aEcrire));
         ecrireAttente(uid, saveEnAttenteRef.current ? differences(aEcrire, saveEnAttenteRef.current) : []);
       }
     } catch (e) {
@@ -629,6 +706,7 @@ function App() {
       localStorage.removeItem("swochi_guest_swiped");
       listesInviteRef.current = null;
       listesConfirmeesRef.current = listesInitiales;
+      ecrireCopie(user.uid, pseudo, listesInitiales);
       const idsInit = clesSwipesDe(listesInitiales);
       setListes(listesInitiales);
       majDejaSwiped(idsInit);
@@ -1105,6 +1183,10 @@ function App() {
         {/* Contenu — animation au changement d'onglet */}
         <main key={onglet} style={{ animation: "tabFadeIn 0.18s ease" }}>
 
+          {surCopie && (
+            <p role="status" className="bandeau-hors-ligne">Hors ligne. Tes changements sont gardés.</p>
+          )}
+
           {onglet === "swipe" && (
             <div className="swipe-section">
 
@@ -1131,6 +1213,12 @@ function App() {
                   {filmSuivant && <MovieCard key={`${cleMedia(filmSuivant)}-bg`} film={filmSuivant} onSwipe={() => {}} isTop={false} />}
                   {filmActuel   && <MovieCard key={cleMedia(filmActuel)} ref={carteRef} film={filmActuel}  onSwipe={handleSwipe}  isTop={true} retourEnfantRef={retourEnfantRef} />}
                   {!filmActuel && loadingFilms  && <Spinner />}
+                  {!filmActuel && !loadingFilms && !filmsCherches && (
+                    <div className="catalogue-absent">
+                      <p>Pas de titres à découvrir sans réseau.</p>
+                      <button onClick={relancerCatalogue}>Réessayer</button>
+                    </div>
+                  )}
                   {!filmActuel && !loadingFilms && filmsCherches && (
                     <EcranVide
                       mediaType={mediaActif}

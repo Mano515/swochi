@@ -234,7 +234,9 @@ export function useSuivi(uid, surErreur) {
     // Premier instantané : le compte d'abord, puis le suivi invité par-dessus,
     // sinon une entrée invité récente masquerait les épisodes déjà en ligne.
     let premier = true;
-    return onSnapshot(collection(db, "users", uid, "suivi"), snap => {
+    return onSnapshot(collection(db, "users", uid, "suivi"), { includeMetadataChanges: true }, snap => {
+      // Sans réseau, le premier instantané est vide : attendre celui du serveur.
+      if (premier && snap.metadata.fromCache) return;
       const distant = {};
       snap.forEach(d => { distant[d.id.replace("_", ":")] = d.data(); });
       let suivantes = fusionnerDistant(entreesRef.current, distant);

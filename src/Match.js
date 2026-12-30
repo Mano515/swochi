@@ -5,7 +5,7 @@ import FicheFilm from "./FicheFilm";
 import { db } from "./firebase";
 import { lirePartage, majAmis, uidDuPseudo } from "./partage";
 import {
-  collection, query, where, getDocs,
+  collection, query, where, getDocsFromServer,
   addDoc, updateDoc, deleteDoc, doc,
   serverTimestamp,
 } from "firebase/firestore";
@@ -52,7 +52,7 @@ function Avatar({ username, size = 36 }) {
 
 // ─── Vue principale : liste d'amis ────────────────────────────────────────────
 
-function VueAmis({ amis, demandesRecues, username, onComparer, onAccepter, onRefuser, onAjouter, onCopier, onPartager, copied }) {
+function VueAmis({ amis, erreur, demandesRecues, username, onComparer, onAccepter, onRefuser, onAjouter, onCopier, onPartager, copied }) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
 
@@ -96,7 +96,9 @@ function VueAmis({ amis, demandesRecues, username, onComparer, onAccepter, onRef
             border: "1px solid var(--border)",
           }}>
             <p style={{ color: "var(--text-3)", fontSize: "var(--t-sm)", margin: 0, lineHeight: "1.6" }}>
-              Aucun ami pour l'instant.<br />Ajoute quelqu'un pour comparer vos listes !
+              {erreur
+                ? "Impossible de charger tes amis sans réseau."
+                : <>Aucun ami pour l'instant.<br />Ajoute quelqu'un pour comparer vos listes !</>}
             </p>
           </div>
         ) : (
@@ -214,8 +216,8 @@ function VueAjouter({ myUid, myUsername, onRetour }) {
 
       // Requêtes simples sur un seul champ (règles Firestore OR + queries)
       const [sentSnap, receivedSnap] = await Promise.all([
-        getDocs(query(collection(db, "friendRequests"), where("fromUid", "==", myUid))),
-        getDocs(query(collection(db, "friendRequests"), where("toUid",   "==", myUid))),
+        getDocsFromServer(query(collection(db, "friendRequests"), where("fromUid", "==", myUid))),
+        getDocsFromServer(query(collection(db, "friendRequests"), where("toUid",   "==", myUid))),
       ]);
 
       const sentDoc     = sentSnap.docs.find(d => d.data().toUid   === cibleUid);
@@ -640,6 +642,7 @@ function Match({ user, username, listesUser, isGuest, onSeConnecter, retourEnfan
   const [vue, setVue]                       = useState("amis");
   const [amis, setAmis]                     = useState([]);
   const [demandesRecues, setDemandesRecues] = useState([]);
+  const [erreurAmis, setErreurAmis]         = useState(false);
   const [amiSelectionne, setAmiSelectionne] = useState(null);
   const [copied, setCopied]                 = useState(null); // "pseudo" | "partage" | null
   const [chargement, setChargement]         = useState(!isGuest);
@@ -659,11 +662,11 @@ function Match({ user, username, listesUser, isGuest, onSeConnecter, retourEnfan
     majAmis(user.uid).catch(e => console.error("Mise à jour des amis :", e));
     try {
       const [snap1, snap2, snap3] = await Promise.all([
-        getDocs(query(collection(db, "friendRequests"),
+        getDocsFromServer(query(collection(db, "friendRequests"),
           where("fromUid", "==", user.uid), where("status", "==", "accepted"))),
-        getDocs(query(collection(db, "friendRequests"),
+        getDocsFromServer(query(collection(db, "friendRequests"),
           where("toUid", "==", user.uid), where("status", "==", "accepted"))),
-        getDocs(query(collection(db, "friendRequests"),
+        getDocsFromServer(query(collection(db, "friendRequests"),
           where("toUid", "==", user.uid), where("status", "==", "pending"))),
       ]);
 
@@ -671,6 +674,7 @@ function Match({ user, username, listesUser, isGuest, onSeConnecter, retourEnfan
         ...snap1.docs.map(d => ({ id: d.id, uid: d.data().toUid,   username: d.data().toUsername   })),
         ...snap2.docs.map(d => ({ id: d.id, uid: d.data().fromUid, username: d.data().fromUsername })),
       ]);
+      setErreurAmis(false);
       setDemandesRecues(snap3.docs.map(d => ({
         id: d.id,
         uid: d.data().fromUid,
@@ -678,6 +682,7 @@ function Match({ user, username, listesUser, isGuest, onSeConnecter, retourEnfan
       })));
     } catch (e) {
       console.error("Erreur chargement amis:", e);
+      setErreurAmis(true);
     }
     setChargement(false);
   }, [user, isGuest]);
@@ -798,6 +803,7 @@ function Match({ user, username, listesUser, isGuest, onSeConnecter, retourEnfan
       ) : (
         <VueAmis
           amis={amis}
+          erreur={erreurAmis}
           demandesRecues={demandesRecues}
           username={username}
           onComparer={ami => { setAmiSelectionne(ami); setVue("comparer"); }}
