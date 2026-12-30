@@ -33,13 +33,14 @@ async function supprimerTout(refs) {
 
 export async function supprimerDonnees(uid, username) {
   const demandes = collection(db, "friendRequests");
-  const [envoyees, recues, suivi] = await Promise.all([
+  const [envoyees, recues, suivi, perso] = await Promise.all([
     getDocsFromServer(query(demandes, where("fromUid", "==", uid))),
     getDocsFromServer(query(demandes, where("toUid", "==", uid))),
     getDocsFromServer(collection(db, "users", uid, "suivi")),
+    getDocsFromServer(collection(db, "users", uid, "listesPerso")),
   ]);
   await deleteDoc(doc(db, "partage", uid)); // plus personne ne lit la liste pendant la suite
-  await supprimerTout([...envoyees.docs, ...recues.docs, ...suivi.docs].map(d => d.ref));
+  await supprimerTout([...envoyees.docs, ...recues.docs, ...suivi.docs, ...perso.docs].map(d => d.ref));
   await supprimerTout([doc(db, "users", uid), ...(username ? [doc(db, "usernames", username)] : [])]);
 }
 

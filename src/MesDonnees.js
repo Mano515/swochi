@@ -5,6 +5,9 @@ import { connexionParMotDePasse, supprimerCompte } from "./compte";
 import { creerSauvegarde, resoudreTitres, resumer, titresDeSauvegarde } from "./importDonnees";
 import { lireFichiers, ouvrirFichiers } from "./lectureImport";
 import { estNatif } from "./native";
+import { epinglerWidget } from "./widget";
+import { useListesPersoContexte } from "./listesPerso";
+import { partagerFichier } from "./partagerFichier";
 import Signaler from "./Signaler";
 import { jourLocal, useSuiviContexte } from "./suiviDonnees";
 
@@ -17,12 +20,26 @@ export default function MesDonnees({ user, username, listes, onImporter }) {
       <Import onImporter={onImporter} />
       <Export username={username} listes={listes} />
       {user && <Suppression user={user} username={username} />}
+      {estNatif && <Widget />}
       <h2 className="suivi-titre">À propos</h2>
       <Signaler />
       <a className="donnees-lien" href="https://swochi.vercel.app/confidentialite.html" target="_blank" rel="noreferrer">Politique de confidentialité</a>
       <img className="logo-tmdb" src="/logo_tmdb.svg" alt="The Movie Database (TMDB)" width="130" height="17" loading="lazy" />
       <p className="suivi-note">Ce produit utilise l'API TMDB mais n'est ni approuvé ni certifié par TMDB. Plateformes : JustWatch.</p>
     </section>
+  );
+}
+
+function Widget() {
+  const [refuse, setRefuse] = useState(false);
+  return (
+    <div className="donnees-bloc">
+      <h3>Widget</h3>
+      <p>Tes prochains épisodes sur l'écran d'accueil, à cocher sans ouvrir Swochi.</p>
+      {refuse
+        ? <p role="status"><strong>Appuie longuement sur l'écran d'accueil, puis choisis Widgets et Swochi.</strong></p>
+        : <button type="button" className="suivi-btn" onClick={async () => setRefuse(!(await epinglerWidget()))}>Ajouter le widget</button>}
+    </div>
   );
 }
 
@@ -41,7 +58,7 @@ function Import({ onImporter }) {
       const lus = lireFichiers(await ouvrirFichiers(fichiers));
       if (lus.sauvegarde) {
         const trouves = titresDeSauvegarde(lus.sauvegarde);
-        setEtape({ nom: "apercu", sources: lus.sources, trouves, introuvables: [], echecs: [] });
+        setEtape({ nom: "apercu", sources: lus.sources, trouves, perso: lus.sauvegarde.listesPerso, introuvables: [], echecs: [] });
         return;
       }
       if (!lus.titres.length) {
@@ -107,7 +124,7 @@ function Import({ onImporter }) {
             <p role="alert">{etape.echecs.length} titre{s(etape.echecs.length)} non vérifié{s(etape.echecs.length)} à cause du réseau. <button type="button" className="suivi-btn" onClick={reessayer}>Réessayer</button></p>
           )}
           <div className="donnees-actions">
-            <button type="button" className="suivi-btn suivi-btn--plein" disabled={!etape.trouves.length} onClick={() => { onImporter(etape.trouves); setEtape({ nom: "fini", r }); }}>Importer</button>
+            <button type="button" className="suivi-btn suivi-btn--plein" disabled={!etape.trouves.length && !etape.perso?.length} onClick={() => { onImporter(etape.trouves, etape.perso); setEtape({ nom: "fini", r }); }}>Importer</button>
             <button type="button" className="suivi-btn" onClick={annuler}>Annuler</button>
           </div>
         </>
@@ -124,24 +141,15 @@ function Import({ onImporter }) {
 
 function Export({ username, listes }) {
   const { entrees } = useSuiviContexte();
+  const perso = useListesPersoContexte();
   const [erreur, setErreur] = useState(false);
 
   async function exporter() {
     setErreur(false);
     const nom = `swochi-${jourLocal()}.json`;
-    const texte = JSON.stringify(creerSauvegarde(username, listes, entrees), null, 1);
+    const texte = JSON.stringify(creerSauvegarde(username, listes, entrees, perso.listes), null, 1);
     try {
-      if (estNatif) {
-        // La WebView ne sait pas télécharger : fichier temporaire, puis menu de partage Android.
-        const [{ Filesystem, Directory, Encoding }, { Share }] = await Promise.all([import("@capacitor/filesystem"), import("@capacitor/share")]);
-        const { uri } = await Filesystem.writeFile({ path: nom, data: texte, directory: Directory.Cache, encoding: Encoding.UTF8 });
-        await Share.share({ title: nom, files: [uri] }).catch(e => { if (!/cancel/i.test(e?.message || "")) throw e; });
-        return;
-      }
-      const url = URL.createObjectURL(new Blob([texte], { type: "application/json" }));
-      const a = Object.assign(document.createElement("a"), { href: url, download: nom });
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 10000);
+      await partagerFichier(nom, new Blob([texte], { type: "application/json" }));
     } catch (e) {
       console.error("Export :", e);
       setErreur(true);
@@ -151,7 +159,7 @@ function Export({ username, listes }) {
   return (
     <div className="donnees-bloc">
       <h3>Exporter mes données</h3>
-      <p>Un fichier avec tes listes, tes avis, tes épisodes et tes dates. Tu peux le réimporter ici.</p>
+      <p>Un fichier avec toutes tes listes, tes avis, tes épisodes et tes dates. Tu peux le réimporter ici.</p>
       {erreur && <p role="alert"><strong>L'export a échoué, réessaie.</strong></p>}
       <button type="button" className="suivi-btn" onClick={exporter}>Exporter</button>
     </div>

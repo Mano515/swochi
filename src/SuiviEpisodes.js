@@ -1,8 +1,9 @@
 /* Épisodes cochables d'une série, affichés dans FicheFilm. */
 
 import { useEffect, useState } from "react";
+import { ChoixAvis, EMOJI_AVIS } from "./avis";
 import { cleMedia } from "./filtres";
-import { IconeCoche, IconeFleche } from "./Icones";
+import { IconeCoche, IconeCroix, IconeFleche } from "./Icones";
 import { vibrer } from "./native";
 import {
   chargerSaison, estDiffuse, estVu, formaterJour, jourLocal, nbVusSaison, plusAvance, useSuiviContexte,
@@ -25,9 +26,28 @@ export function ChampDate({ valeur, onChange, etiquette, vide = "Ajouter la date
   );
 }
 
+/** Visionnages suivants : une ligne par date, et un bouton pour aujourd'hui. */
+export function Revisionnages({ dates = [], vuLe, quoi, onChange }) {
+  return (
+    <>
+      {dates.map((d, i) => (
+        <div key={d} className="suivi-date">
+          <span>Revu le</span>
+          <ChampDate valeur={d} etiquette={`Date de revisionnage de ${quoi}`} onChange={x => onChange(x ? dates.map((y, j) => (j === i ? x : y)) : dates.filter((_, j) => j !== i))} />
+          <button type="button" className="suivi-retirer" aria-label={`Retirer le revisionnage du ${formaterJour(d)}`} onClick={() => onChange(dates.filter((_, j) => j !== i))}><IconeCroix taille={14} /></button>
+        </div>
+      ))}
+      {vuLe !== jourLocal() && !dates.includes(jourLocal()) && (
+        <button type="button" className="suivi-btn" onClick={() => { vibrer("leger"); onChange([...dates, jourLocal()]); }}>Revu aujourd'hui</button>
+      )}
+    </>
+  );
+}
+
 export default function SuiviEpisodes({ serie, details }) {
   const suivi = useSuiviContexte();
-  const vus = suivi?.entrees[cleMedia(serie)]?.vus;
+  const entree = suivi?.entrees[cleMedia(serie)];
+  const vus = entree?.vus;
   const saisons = (details.saisonsListe || []).filter(s => s.nbEpisodes > 0);
 
   // La saison à reprendre est ouverte d'office.
@@ -38,6 +58,8 @@ export default function SuiviEpisodes({ serie, details }) {
   const [essai, setEssai] = useState(0);
   const [propose, setPropose] = useState(null);   // épisode coché alors que d'autres le précèdent
   const [occupe, setOccupe] = useState(false);
+  const [saisonRevue, setSaisonRevue] = useState(null);
+  const [detail, setDetail] = useState(null);     // « 2:5 » pour un épisode, « 2:s » pour la saison
 
   useEffect(() => {
     if (ouverte === null) return undefined;
@@ -51,6 +73,7 @@ export default function SuiviEpisodes({ serie, details }) {
 
   if (!suivi || saisons.length === 0) return null;
 
+  const basculerDetail = cle => { setSaisonRevue(null); setDetail(d => (d === cle ? null : cle)); };
   const diffuses = eps => eps.filter(e => estDiffuse(e, details.dernierDiffuse));
 
   function nbAvant(ep) {
@@ -126,17 +149,36 @@ export default function SuiviEpisodes({ serie, details }) {
             )}
             {estOuverte && eps && (
               <>
-                {aCocher.length > 1 && (
-                  <button type="button" className="suivi-btn" style={{ margin: "4px 0 8px" }}
-                    onClick={() => { vibrer("leger"); suivi.marquer(serie, aCocher, ""); setPropose(null); }}>
-                    Tout marquer vu ({aCocher.length})
-                  </button>
+                <div className="suivi-actions">
+                  {aCocher.length > 1 && (
+                    <button type="button" className="suivi-btn"
+                      onClick={() => { vibrer("leger"); suivi.marquer(serie, aCocher, ""); setPropose(null); }}>
+                      Tout marquer vu ({aCocher.length})
+                    </button>
+                  )}
+                  {nbVus > 0 && (
+                    <button type="button" className="suivi-btn" aria-expanded={detail === `${s.numero}:s`} onClick={() => basculerDetail(`${s.numero}:s`)}>
+                      {entree.notes?.[s.numero]?.s ? `${EMOJI_AVIS[entree.notes[s.numero].s]} Mon avis` : "Donner mon avis"}
+                    </button>
+                  )}
+                </div>
+                {nbVus > 0 && detail === `${s.numero}:s` && (
+                  <div className="suivi-detail">
+                    <ChoixAvis valeur={entree.notes?.[s.numero]?.s} etiquette={`Avis sur ${s.nom}`} onChange={a => suivi.noter(serie, s.numero, "s", a)} />
+                    {saisonRevue === s.numero
+                      ? <p role="status">Revisionnage du jour ajouté à cette saison.</p>
+                      : <button type="button" className="suivi-btn" onClick={() => { vibrer("leger"); suivi.revoirSaison(serie, s.numero, jourLocal()); setSaisonRevue(s.numero); }}>J'ai revu cette saison</button>}
+                  </div>
                 )}
                 {eps.map(ep => {
                   const vu = estVu(vus, ep.saison, ep.episode);
                   const sorti = estDiffuse(ep, details.dernierDiffuse);
+                  const note = entree?.notes?.[ep.saison]?.[ep.episode];
+                  const revus = entree?.revus?.[ep.saison]?.[ep.episode];
+                  const cleEp = `${ep.saison}:${ep.episode}`;
                   return (
-                    <div key={ep.episode} className="suivi-episode">
+                    <div key={ep.episode}>
+                    <div className="suivi-episode">
                       <button type="button" role="checkbox" aria-checked={vu} disabled={!sorti && !vu}
                         aria-label={`Épisode ${ep.episode} : ${ep.nom}`}
                         className="suivi-episode-coche" onClick={() => basculer(ep)}>
@@ -147,12 +189,29 @@ export default function SuiviEpisodes({ serie, details }) {
                         </span>
                       </button>
                       {vu && (
-                        <ChampDate
-                          valeur={vus[ep.saison][ep.episode]}
-                          etiquette={`Date de visionnage de l'épisode ${ep.episode}`}
-                          onChange={d => suivi.daterEpisode(serie, ep.saison, ep.episode, d)}
-                        />
+                        <button type="button" className="suivi-infos" aria-expanded={detail === cleEp}
+                          aria-label={`Date et avis de l'épisode ${ep.episode}`} onClick={() => basculerDetail(cleEp)}>
+                          {note && <span aria-hidden="true">{EMOJI_AVIS[note]}</span>}
+                          {revus && <span>×{revus.length + 1}</span>}
+                          <span>{formaterJour(vus[ep.saison][ep.episode]) || (!note && "Détails")}</span>
+                          <IconeFleche vers={detail === cleEp ? "haut" : "bas"} taille={13} />
+                        </button>
                       )}
+                    </div>
+                    {vu && detail === cleEp && (
+                      <div className="suivi-detail">
+                        <ChoixAvis valeur={note} etiquette={`Avis sur l'épisode ${ep.episode}`} onChange={a => suivi.noter(serie, ep.saison, ep.episode, a)} />
+                        <div className="suivi-date">
+                          <span>Vu le</span>
+                          <ChampDate
+                            valeur={vus[ep.saison][ep.episode]}
+                            etiquette={`Date de visionnage de l'épisode ${ep.episode}`}
+                            onChange={d => suivi.daterEpisode(serie, ep.saison, ep.episode, d)}
+                          />
+                        </div>
+                        <Revisionnages dates={revus} vuLe={vus[ep.saison][ep.episode]} quoi={`l'épisode ${ep.episode}`} onChange={d => suivi.changerRevus(serie, ep.saison, ep.episode, d)} />
+                      </div>
+                    )}
                     </div>
                   );
                 })}

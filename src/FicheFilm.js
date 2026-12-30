@@ -16,6 +16,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { createPortal } from "react-dom";
 import { IconeCroix } from "./Icones";
 import { cleMedia, typeDe } from "./filtres";
+import { RangerDansListes } from "./listesPerso";
 import SuiviEpisodes from "./SuiviEpisodes";
 
 const TMDB_KEY = process.env.REACT_APP_TMDB_KEY;
@@ -659,6 +660,7 @@ function FicheFilm({
           ) : (
             <>
               {suiviEpisodes && estTv && <SuiviEpisodes key={cle} serie={filmAffiche} details={details} />}
+              <RangerDansListes key={`listes-${cle}`} film={filmAffiche} />
 
               {/* Bande-annonce en tête : c'est ce qu'on veut voir en premier */}
               {details.trailerKey && (

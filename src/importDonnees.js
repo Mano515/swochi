@@ -7,7 +7,7 @@
 ══════════════════════════════════════════════════ */
 
 import { cleMedia } from "./filtres";
-import { ajouterVus, chargerSaison, etatSerie } from "./suiviDonnees";
+import { ajouterVus, chargerSaison, etatSerie, fusionnerExtras } from "./suiviDonnees";
 
 const TMDB_KEY = process.env.REACT_APP_TMDB_KEY;
 const PARALLELE = 5;
@@ -174,6 +174,11 @@ export function fusionnerImport(listes, entrees, trouves, maintenant = Date.now(
     } else if (t.type === "movie" && t.date && !e?.vuLe) {
       suivi[cle] = { ...base, vuLe: t.date };
     }
+    if (t.extras) { // avis et revisionnages d'une sauvegarde Swochi
+      const avantExtras = suivi[cle] || e || {};
+      const extras = fusionnerExtras(avantExtras, t.extras);
+      if (Object.keys(extras).some(k => JSON.stringify(extras[k]) !== JSON.stringify(avantExtras[k]))) suivi[cle] = { ...base, ...suivi[cle], ...extras };
+    }
   }
 
   const res = Object.fromEntries(Object.keys(listes).map(l => [l, []]));
@@ -183,9 +188,9 @@ export function fusionnerImport(listes, entrees, trouves, maintenant = Date.now(
 
 // ─── Sauvegarde Swochi ────────────────────────────────────────────────────────
 
-export function creerSauvegarde(username, listes, entrees) {
+export function creerSauvegarde(username, listes, entrees, perso = []) {
   const suivi = Object.fromEntries(Object.entries(entrees).map(([cle, { attente, ...e }]) => [cle, e]));
-  return { swochi: 1, date: new Date().toISOString(), pseudo: username, listes, suivi };
+  return { swochi: 1, date: new Date().toISOString(), pseudo: username, listes, suivi, listesPerso: perso.map(({ nom, titres }) => ({ nom, titres })) };
 }
 
 /** Une sauvegarde Swochi passe par la même fusion, sans appel à TMDB. */
@@ -198,7 +203,7 @@ export function titresDeSauvegarde(s) {
       vus.add(cle);
       const type = film.mediaType === "tv" ? "tv" : "movie";
       const episodes = Object.entries(e?.vus || {}).flatMap(([saison, eps]) => Object.entries(eps).map(([ep, date]) => ({ saison: Number(saison), episode: Number(ep), date })));
-      res.push({ type, titre: film.title, film, liste, vu: liste === "dejavu", aVoir: liste === "aVoir", date: e?.vuLe || "", note: null, ids: {}, terminee: liste === "dejavu", ...(type === "tv" ? { episodes } : {}) });
+      res.push({ type, titre: film.title, film, liste, vu: liste === "dejavu", aVoir: liste === "aVoir", date: e?.vuLe || "", note: null, ids: {}, terminee: liste === "dejavu", ...(type === "tv" ? { episodes } : {}), extras: e && (e.notes || e.revus || e.revusLe) ? { notes: e.notes, revus: e.revus, revusLe: e.revusLe } : null });
     }
   }
   return res;

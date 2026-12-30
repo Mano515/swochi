@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="widget_fond">#FFFFFF</color>
+    <color name="widget_affiche">#ECECEC</color>
+    <color name="widget_texte">#111111</color>
+    <color name="widget_accent">#1D63CD</color>
+    <string name="widget_nom">Prochains épisodes</string>
+    <string name="widget_description">Tes séries à reprendre. Coche un épisode sans ouvrir Swochi.</string>
+    <string name="widget_vide">Aucun épisode à voir. Ouvre Swochi pour choisir tes séries.</string>
+    <string name="widget_annuler">Annuler</string>
+</resources>

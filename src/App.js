@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef } from "react";
+import { useCallback, useEffect, useState, useRef } from "react";
 import Logo from "./Logo";
 import { useTheme } from "./ThemeContext";
 import { auth, db } from "./firebase";
@@ -7,7 +7,9 @@ import { doc, getDoc, runTransaction } from "firebase/firestore";
 import MovieCard    from "./MovieCard";
 import Login        from "./Login";
 import Match        from "./Match";
-import MesFilms, { AVIS_OPTIONS } from "./MesFilms";
+import MesFilms from "./MesFilms";
+import { AVIS_OPTIONS } from "./avis";
+import { ListesPersoContext, useListesPerso } from "./listesPerso";
 import GenreScroll  from "./GenreScroll";
 import MenuBurger   from "./MenuBurger";
 import Profil       from "./Profil";
@@ -22,12 +24,13 @@ import Suivi        from "./EcranSuivi";
 import { SuiviContext, estVu, jourLocal, useSuivi } from "./suiviDonnees";
 import { fusionnerImport } from "./importDonnees";
 import { evenementsPourNotifications } from "./calendrierDonnees";
+import { majWidget, releverCoches } from "./widget";
 import { ecouterRappels, programmerRappels, rappelsActifs, rappelsDisponibles } from "./notifications";
-import { useBoutonRetour, vibrer } from "./native";
+import { estNatif, useBoutonRetour, vibrer } from "./native";
 import { ICONES_NAV, IconeSoleil, IconeLune, IconeCroix, IconeOeil, IconeCoeur, IconeRetour, IconeRecherche, IconeFleche } from "./Icones";
 import PanneauFiltres, { BoutonFiltres } from "./PanneauFiltres";
 import {
-  FILTRES_DEFAUT, aDesPrix, aucunFiltre, chargerPrimes, cleMedia, ecrireFiltres,
+  FILTRES_DEFAUT, aDesPrix, aucunFiltre, chargerPrimes, cleMedia, compacterFilm, ecrireFiltres,
   lireFiltres, memesFiltres, nbFiltresActifs, normaliserMedia, typeDe, urlDiscover,
 } from "./filtres";
 import { prechargerImagesMedia } from "./mediaImages";
@@ -86,28 +89,6 @@ function lireStockageJson(cle, defaut) {
   }
 }
 
-// Ne stocke que les champs utiles à MesFilms, Match et Profil (sans synopsis :
-// FicheFilm le charge à la demande) pour rester largement sous la limite 1 Mo Firestore.
-// mediaType n'est stocké que pour les séries ("tv") afin d'économiser de l'espace et rester rétrocompatible.
-function compacterFilm(f, avecGenres = true) {
-  const out = {
-    id: f.id,
-    title: f.title || f.name || "",
-    poster_path: f.poster_path || null,
-    release_date: (f.release_date || f.first_air_date || "").slice(0, 4),
-    vote_average: f.vote_average ? Math.round(f.vote_average * 10) / 10 : 0,
-  };
-  if (typeDe(f) === "tv") {
-    out.mediaType = "tv";
-  }
-  if (avecGenres && Array.isArray(f.genre_ids) && f.genre_ids.length) {
-    out.genre_ids = f.genre_ids;
-  }
-  if (f.avis) {
-    out.avis = f.avis;
-  }
-  return out;
-}
 
 // Graines de recommandations : coups de cœur et titres aimés en priorité, filtrés sur le type de média actif.
 function grainesReco(l, mediaType = "movie") {
@@ -257,6 +238,9 @@ function App() {
   const suiviBase = useSuivi(user?.uid || null, () =>
     afficherToast("Suivi gardé sur cet appareil : synchronisation impossible pour l'instant."));
 
+  const listesPerso = useListesPerso(user?.uid || null, () =>
+    afficherToast("Listes gardées sur cet appareil : synchronisation impossible pour l'instant."));
+
   // Cocher un épisode met la série « En cours », sauf si elle est déjà rangée dans Déjà vu.
   function suivreSerie(serie) {
     const cm = cleMedia(serie);
@@ -319,6 +303,30 @@ function App() {
     }, 8000);
     return () => { clearTimeout(minuteur); ctrl.abort(); };
   }, [listesPretes, loading, user]);
+
+  // ── Widget Android ──────────────────────────────────────────────────────────
+  // D'abord reprendre ce qui a été coché dans le widget, ensuite seulement le mettre à jour.
+  const compteWidget = user ? user.uid : "invite";
+  const widgetPret = estNatif && listesPretes && !loading && !loadingUserData;
+  const marquerDepuisWidget = useRef(null);
+  marquerDepuisWidget.current = (cle, episode, date) => {
+    const serie = Object.values(listes).flat().find(f => cleMedia(f) === cle);
+    if (serie) suivi.marquer(serie, [episode], date);
+  };
+  const releverWidget = useCallback(() =>
+    releverCoches(compteWidget, (...a) => marquerDepuisWidget.current(...a)), [compteWidget]);
+  useEffect(() => {
+    if (!widgetPret) return undefined;
+    releverWidget();
+    const surRetour = () => { if (document.visibilityState === "visible") releverWidget(); };
+    document.addEventListener("visibilitychange", surRetour);
+    return () => document.removeEventListener("visibilitychange", surRetour);
+  }, [widgetPret, releverWidget]);
+  useEffect(() => {
+    if (!widgetPret) return undefined;
+    const minuteur = setTimeout(() => majWidget(listes.enCours, suiviBase.entrees, compteWidget), 2500);
+    return () => clearTimeout(minuteur);
+  }, [widgetPret, listes.enCours, suiviBase.entrees, compteWidget]);
 
   // Bouton retour Android : on ferme d'abord le sous-panneau éventuel, puis
   // les modales, puis on revient sur Découvrir. Si rien à fermer, false ferme l'app.
@@ -817,7 +825,8 @@ function App() {
   }
 
   // Fusionne un import (Profil, Mes données) dans les listes et le suivi
-  function importerDonnees(trouves) {
+  function importerDonnees(trouves, perso) {
+    if (perso) listesPerso.importer(perso).catch(e => console.error("Import des listes perso :", e));
     const fusion = fusionnerImport(listes, suiviBase.entrees, trouves);
     const newListes = compacterListes(fusion.listes);
     const newSwiped = clesSwipesDe(newListes);
@@ -951,6 +960,7 @@ function App() {
 
   return (
     <SuiviContext.Provider value={suivi}>
+    <ListesPersoContext.Provider value={listesPerso}>
     <div className={`no-select app-shell${onglet === "swipe" ? " app-shell--swipe" : ""}`}>
 
       {/* Fond ambiant : poster du film courant, très flouté */}
@@ -1291,6 +1301,7 @@ function App() {
                   vue={vueSuivi}
                   onVue={setVueSuivi}
                   listes={listes}
+                  genres={tousGenres}
                   onRanger={s => handleDeplacer(s, "enCours", "dejavu")}
                   onRechercher={() => setRechercheOuverte(true)}
                   onDecouvrir={() => setOnglet("swipe")}
@@ -1398,6 +1409,7 @@ function App() {
         </div>
       )}
     </div>
+    </ListesPersoContext.Provider>
     </SuiviContext.Provider>
   );
 }

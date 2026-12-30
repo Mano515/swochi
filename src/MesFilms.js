@@ -5,8 +5,10 @@ import { formaterDuree } from "./PanneauFiltres";
 import PanneauFiltresListe, { EtatMeta } from "./PanneauFiltresListe";
 import { FILTRES_LISTE_DEFAUT, correspondListe, filtreSurMeta, nbFiltresListe, useMetaListes } from "./metaListes";
 import FicheFilm from "./FicheFilm";
+import { ChoixAvis, AVIS_OPTIONS, EMOJI_AVIS } from "./avis";
+import { FormulaireNom, useListesPersoContexte } from "./listesPerso";
 import { vibrer } from "./native";
-import { ChampDate } from "./SuiviEpisodes";
+import { ChampDate, Revisionnages } from "./SuiviEpisodes";
 import { jourLocal, useSuiviContexte } from "./suiviDonnees";
 
 const ONGLETS = [
@@ -28,18 +30,9 @@ const TRIS_LISTE = [
   { key: "annee",   label: "Année"       },
 ];
 
-export const AVIS_OPTIONS = [
-  { key: "deteste", emoji: "👎", label: "Pas aimé"     },
-  { key: "bof",     emoji: "😐", label: "Bof"          },
-  { key: "aime",    emoji: "👍", label: "Aimé"         },
-  { key: "adore",   emoji: "❤️", label: "Coup de cœur" },
-];
-
-const EMOJI_AVIS = Object.fromEntries(AVIS_OPTIONS.map(a => [a.key, a.emoji]));
-
 function ActionsFilm({ film, ongletActif, onDeplacer, onSupprimer, onNoter, onFermer }) {
   const suivi = useSuiviContexte();
-  const vuLe = suivi?.entrees[cleMedia(film)]?.vuLe;
+  const { vuLe, revusLe } = suivi?.entrees[cleMedia(film)] || {};
   return (
     <div style={{
       background: "var(--surface-2)",
@@ -56,39 +49,7 @@ function ActionsFilm({ film, ongletActif, onDeplacer, onSupprimer, onNoter, onFe
           <p style={{ margin: "0 0 8px", fontSize: "var(--t-xs)", fontWeight: "700", color: "var(--text-3)", textTransform: "uppercase", letterSpacing: "0.08em" }}>
             Ton avis
           </p>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: "6px" }}>
-            {AVIS_OPTIONS.map(a => {
-              const actif = film.avis === a.key;
-              return (
-                <button
-                  key={a.key}
-                  type="button"
-                  aria-pressed={actif}
-                  onClick={() => {
-                    vibrer("leger");
-                    onNoter(cleMedia(film), actif ? null : a.key);
-                  }}
-                  style={{
-                    background: actif ? "var(--accent-doux)" : "var(--surface)",
-                    border: `1.5px solid ${actif ? "var(--accent)" : "var(--border)"}`,
-                    borderRadius: "var(--r-sm)",
-                    padding: "8px 4px",
-                    minHeight: "var(--touch)",
-                    cursor: "pointer",
-                    display: "flex",
-                    flexDirection: "column",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    gap: "3px",
-                    color: actif ? "var(--accent-txt)" : "var(--text-2)",
-                  }}
-                >
-                  <span style={{ fontSize: "18px", lineHeight: 1 }}>{a.emoji}</span>
-                  <span style={{ fontSize: "11px", fontWeight: actif ? "700" : "500", lineHeight: 1.1 }}>{a.label}</span>
-                </button>
-              );
-            })}
-          </div>
+          <ChoixAvis valeur={film.avis} etiquette={`Ton avis sur ${film.title}`} onChange={avis => onNoter(cleMedia(film), avis)} />
         </div>
       )}
 
@@ -100,15 +61,16 @@ function ActionsFilm({ film, ongletActif, onDeplacer, onSupprimer, onNoter, onFe
           {!vuLe && (
             <button type="button" className="suivi-btn" onClick={() => { vibrer("leger"); suivi.daterFilm(film, jourLocal()); }}>Aujourd'hui</button>
           )}
+          {vuLe && <Revisionnages dates={revusLe} vuLe={vuLe} quoi={film.title} onChange={d => suivi.changerRevusFilm(film, d)} />}
         </div>
       )}
 
       {/* Déplacer vers */}
       <div>
         <p style={{ margin: "0 0 8px", fontSize: "var(--t-xs)", fontWeight: "700", color: "var(--text-3)", textTransform: "uppercase", letterSpacing: "0.08em" }}>
-          Déplacer vers
+          {ongletActif ? "Déplacer vers" : "Ranger dans"}
         </p>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "6px" }}>
+        <div style={{ display: "grid", gridTemplateColumns: `repeat(${ongletActif ? 3 : 4}, 1fr)`, gap: "6px" }}>
           {ONGLETS.filter(o => o.key !== ongletActif).map(o => (
             <button
               key={o.key}
@@ -130,7 +92,7 @@ function ActionsFilm({ film, ongletActif, onDeplacer, onSupprimer, onNoter, onFe
         </div>
       </div>
 
-      <button
+      {ongletActif && <button
         type="button"
         onClick={() => { onSupprimer(film, ongletActif); onFermer(); }}
         style={{
@@ -142,8 +104,8 @@ function ActionsFilm({ film, ongletActif, onDeplacer, onSupprimer, onNoter, onFe
           display: "inline-flex", alignItems: "center", justifyContent: "center", gap: "8px",
         }}
       >
-        <IconeCorbeille taille={16} /> Retirer de la liste
-      </button>
+        <IconeCorbeille taille={16} /> Retirer de mes listes
+      </button>}
     </div>
   );
 }
@@ -165,6 +127,7 @@ function pucesActives(f, genres) {
 
 const LISTE_VIDE = [];
 const METAS_VIDES = {};
+const SANS_PERSO = { listes: LISTE_VIDE };
 
 /* D'anciennes listes contiennent des doublons : deux affiches de même clé
    resteraient à l'écran en changeant de liste. On garde la plus récente. */
@@ -175,10 +138,21 @@ function sansDoublons(films) {
 }
 
 function MesFilms({ listes: listesBrutes, genres = LISTE_VIDE, onDeplacer, onSupprimer, onNoter, isGuest, retourEnfantRef }) {
+  const persoContexte = useListesPersoContexte();
+  const perso = persoContexte || SANS_PERSO;
   const listes = useMemo(
-    () => Object.fromEntries(ONGLETS.map(o => [o.key, sansDoublons(listesBrutes[o.key] || LISTE_VIDE)])),
-    [listesBrutes]);
-  const [ongletActif, setOngletActif]     = useState("aVoir");
+    () => {
+      const base = Object.fromEntries(ONGLETS.map(o => [o.key, sansDoublons(listesBrutes[o.key] || LISTE_VIDE)]));
+      // Une liste perso montre la version à jour (avis) des titres déjà classés.
+      const classes = new Map(Object.values(base).flat().map(f => [cleMedia(f), f]));
+      for (const l of perso.listes) base[l.id] = l.titres.map(f => classes.get(cleMedia(f)) || f);
+      return base;
+    },
+    [listesBrutes, perso.listes]);
+  const [ongletChoisi, setOngletActif]    = useState("aVoir");
+  const ongletActif = listes[ongletChoisi] ? ongletChoisi : "aVoir"; // liste perso supprimée ailleurs
+  const listePerso = perso.listes.find(l => l.id === ongletActif) || null;
+  const [edition, setEdition]             = useState(null); // creer | renommer | supprimer
   const [filtreMedia, setFiltreMedia]     = useState("all");
   const [recherche, setRecherche]         = useState("");
   const [tri, setTri]                     = useState("recents");
@@ -224,11 +198,15 @@ function MesFilms({ listes: listesBrutes, genres = LISTE_VIDE, onDeplacer, onSup
 
   // Cocher un épisode peut déplacer la série dans « En cours » : la fiche reste ouverte.
   const ongletDetail = filmDetailCle
-    ? [ongletActif, ...ONGLETS.map(o => o.key)].find(k => (listes[k] || []).some(f => cleMedia(f) === filmDetailCle))
+    ? [...(listePerso ? [] : [ongletActif]), ...ONGLETS.map(o => o.key)].find(k => (listes[k] || []).some(f => cleMedia(f) === filmDetailCle))
     : null;
   const filmDetail = ongletDetail
     ? listes[ongletDetail].find(f => cleMedia(f) === filmDetailCle)
-    : null;
+    : (filmDetailCle && listePerso && listes[ongletActif].find(f => cleMedia(f) === filmDetailCle)) || null; // pas encore classé
+
+  function ouvrirListe(cle) {
+    setOngletActif(cle); setEdition(null); setRecherche(""); setFilmTire(null);
+  }
 
   function tirerAuSort() {
     if (films.length === 0) return;
@@ -297,7 +275,7 @@ function MesFilms({ listes: listesBrutes, genres = LISTE_VIDE, onDeplacer, onSup
               key={o.key}
               role="tab"
               aria-selected={actif}
-              onClick={() => { setOngletActif(o.key); setRecherche(""); setFilmTire(null); }}
+              onClick={() => ouvrirListe(o.key)}
               style={{
                 flex: 1,
                 background: actif ? "var(--surface)" : "transparent",
@@ -329,6 +307,36 @@ function MesFilms({ listes: listesBrutes, genres = LISTE_VIDE, onDeplacer, onSup
         })}
       </div>
 
+      {/* Listes perso */}
+      {!persoContexte ? null : edition === "creer" ? (
+        <FormulaireNom action="Créer" onAnnuler={() => setEdition(null)} onValider={nom => { ouvrirListe(perso.creer(nom)); }} />
+      ) : (
+        <div role="group" aria-label="Listes perso" className="periodes">
+          {perso.listes.map(l => (
+            <button key={l.id} type="button" className="suivi-btn" aria-pressed={ongletActif === l.id} onClick={() => ouvrirListe(l.id)}>{l.nom} · {l.titres.length}</button>
+          ))}
+          <button type="button" className="suivi-btn" onClick={() => setEdition("creer")}>+ Nouvelle liste</button>
+        </div>
+      )}
+      {listePerso && edition === "renommer" && (
+        <FormulaireNom key={listePerso.id} depart={listePerso.nom} action="Renommer" onAnnuler={() => setEdition(null)} onValider={nom => { perso.renommer(listePerso.id, nom); setEdition(null); }} />
+      )}
+      {listePerso && edition === "supprimer" && (
+        <div role="group" aria-label="Supprimer la liste" className="suivi-propose">
+          <p>Supprimer la liste « {listePerso.nom} » ? Ses titres restent dans tes autres listes.</p>
+          <div>
+            <button type="button" className="suivi-btn donnees-danger" onClick={() => { perso.supprimer(listePerso.id); ouvrirListe("aVoir"); }}>Supprimer</button>
+            <button type="button" className="suivi-btn" onClick={() => setEdition(null)}>Annuler</button>
+          </div>
+        </div>
+      )}
+      {listePerso && !edition && (
+        <div className="suivi-actions">
+          <button type="button" className="suivi-btn" onClick={() => setEdition("renommer")}>Renommer</button>
+          <button type="button" className="suivi-btn" onClick={() => setEdition("supprimer")}>Supprimer la liste</button>
+        </div>
+      )}
+
       {/* Filtre Tous / Films / Séries */}
       <div role="group" aria-label="Filtrer par type" style={{ display: "flex", gap: "6px", marginBottom: "14px" }}>
         {FILTRES_MEDIA.map(m => {
@@ -357,7 +365,7 @@ function MesFilms({ listes: listesBrutes, genres = LISTE_VIDE, onDeplacer, onSup
       </div>
 
       {/* Tirage au sort solo sur « À voir » */}
-      {ongletActif === "aVoir" && films.length >= 2 && (
+      {(ongletActif === "aVoir" || listePerso) && films.length >= 2 && (
         <div style={{ marginBottom: "14px", display: "flex", flexDirection: "column", gap: "10px" }}>
           <button
             type="button"
@@ -535,6 +543,8 @@ function MesFilms({ listes: listesBrutes, genres = LISTE_VIDE, onDeplacer, onSup
             ? "Aucun résultat"
             : nbFiltres > 0
               ? "Aucun titre ne correspond à ces filtres"
+            : listePerso && listeOnglet.length === 0
+              ? "Liste vide. Ouvre la fiche d'un film ou d'une série pour l'y ajouter."
             : filtreMedia === "tv"
               ? "Aucune série dans cette liste"
               : filtreMedia === "movie"
@@ -602,7 +612,7 @@ const Grille = memo(function Grille({ films, ongletActif, filtreMedia, onOuvrir 
                   Série
                 </span>
               )}
-              {(ongletActif === "dejavu" || ongletActif === "enCours") && film.avis && EMOJI_AVIS[film.avis] && (
+              {ongletActif !== "aVoir" && ongletActif !== "pasInteresse" && film.avis && EMOJI_AVIS[film.avis] && (
                 <span aria-hidden="true" style={{
                   position: "absolute", top: "6px", right: "6px",
                   background: "rgba(15,23,42,0.78)",

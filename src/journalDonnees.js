@@ -10,9 +10,13 @@ export function visionnages(listes, entrees) {
   for (const [cle, e] of Object.entries(entrees)) {
     const film = films.get(cle);
     if (!film) continue; // titre retiré des listes
-    if (e.type === "movie") { if (e.vuLe) res.push({ date: e.vuLe, cle, film }); continue; }
+    if (e.type === "movie") { if (e.vuLe) res.push({ date: e.vuLe, cle, film }); for (const date of e.revusLe || []) res.push({ date, cle, film, revu: true }); continue; }
     for (const [s, eps] of Object.entries(e.vus || {})) {
-      for (const [n, date] of Object.entries(eps)) if (date) res.push({ date, cle, film, saison: Number(s), episode: Number(n) });
+      for (const [n, date] of Object.entries(eps)) {
+        const v = { cle, film, saison: Number(s), episode: Number(n) };
+        if (date) res.push({ date, ...v });
+        for (const d of e.revus?.[s]?.[n] || []) res.push({ date: d, ...v, revu: true });
+      }
     }
   }
   return res.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : a.cle.localeCompare(b.cle) || a.saison - b.saison || a.episode - b.episode));
@@ -33,12 +37,12 @@ export function parJour(vues) {
   for (const v of vues) {
     let j = jours[jours.length - 1];
     if (j?.date !== v.date) jours.push(j = { date: v.date, lignes: [] });
-    const cle = v.saison === undefined ? v.cle : `${v.cle}|${v.saison}`;
+    const cle = `${v.cle}${v.saison === undefined ? "" : `|${v.saison}`}${v.revu ? "|revu" : ""}`;
     let l = j.lignes.find(x => x.id === cle);
-    if (!l) j.lignes.push(l = { id: cle, film: v.film, saison: v.saison, episodes: [] });
+    if (!l) j.lignes.push(l = { id: cle, film: v.film, saison: v.saison, revu: v.revu, episodes: [] });
     if (v.episode !== undefined) l.episodes.push(v.episode);
   }
-  for (const j of jours) for (const l of j.lignes) l.texte = l.saison === undefined ? "Film" : `S${l.saison} ${plage(l.episodes)}`;
+  for (const j of jours) for (const l of j.lignes) l.texte = `${l.saison === undefined ? "Film" : `S${l.saison} ${plage(l.episodes)}`}${l.revu ? ", revu" : ""}`;
   return jours;
 }
 
@@ -97,7 +101,7 @@ export function titresAMesurer(listes, entrees) {
   for (const f of listes.dejavu || []) if (f.mediaType !== "tv") res.set(cleMedia(f), f);
   for (const l of Object.values(listes)) for (const f of l) {
     const e = entrees[cleMedia(f)];
-    if (e && (e.vuLe || Object.keys(e.vus || {}).length)) res.set(cleMedia(f), f);
+    if (e && (e.vuLe || e.revusLe?.length || Object.keys(e.vus || {}).length)) res.set(cleMedia(f), f);
   }
   return [...res.values()];
 }

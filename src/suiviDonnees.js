@@ -7,14 +7,20 @@
      film  : { id, type: "movie", vuLe: "2026-12-30", maj }
    Une date vide ("") veut dire « vu, date inconnue ».
 
-   Une copie locale fait foi tant que Firestore n'a pas confirmé
-   (`attente: true`) : une coche hors ligne n'est jamais perdue.
+   En option :
+     notes   : { "2": { "s": "aime", "5": "adore" } }   avis par épisode, « s » pour la saison
+     revus   : { "2": { "5": ["2026-12-31"] } }         visionnages suivants d'un épisode
+     revusLe : ["2026-12-31"]                           visionnages suivants d'un film
+   Ils restent si on décoche un épisode, mais ne comptent plus.
+
+   La copie locale et l'envoi vers Firestore sont dans synchro.js.
 ══════════════════════════════════════════════════ */
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { collection, doc, onSnapshot, setDoc, writeBatch } from "firebase/firestore";
-import { db } from "./firebase";
+import { createContext, useCallback, useContext, useMemo } from "react";
 import { cleMedia, typeDe } from "./filtres";
+import { fusionnerDistant, useSynchro } from "./synchro";
+
+export { fusionnerDistant };
 
 const TMDB_KEY = process.env.REACT_APP_TMDB_KEY;
 const DUREE_CACHE_MS = 6 * 60 * 60 * 1000;
@@ -136,16 +142,36 @@ export async function etatSerie(idSerie, details, vus, charger = chargerSaison, 
 
 // ─── Fusion et stockage ───────────────────────────────────────────────────────
 
-/** La version distante remplace la locale seulement si elle est plus récente. */
-export function fusionnerDistant(local, distant) {
-  const res = { ...local };
-  let modifie = false;
-  for (const [cle, d] of Object.entries(distant)) {
-    if (res[cle] && res[cle].maj >= d.maj) continue;
-    res[cle] = d;
-    modifie = true;
+// ─── Avis et revisionnages ────────────────────────────────────────────────────
+
+const unir = (a, b) => [...new Set([...(a || []), ...(b || [])])].sort();
+
+/** Pose `valeur` dans carte[saison][episode] ; une valeur vide retire la case. */
+export function poser(carte, saison, episode, valeur) {
+  const { [episode]: _, ...s } = carte?.[saison] || {};
+  const { [saison]: __, ...res } = carte || {};
+  const vide = !valeur || valeur.length === 0;
+  if (!vide) s[episode] = valeur;
+  return Object.keys(s).length ? { ...res, [saison]: s } : res;
+}
+
+/** Avis et revisionnages de deux entrées du même titre : ceux de `a` l'emportent, les dates s'ajoutent. */
+export function fusionnerExtras(a, b) {
+  const res = {};
+  const saisons = (x, y) => new Set([...Object.keys(x || {}), ...Object.keys(y || {})]);
+  if (a.notes || b.notes) {
+    res.notes = {};
+    for (const s of saisons(a.notes, b.notes)) res.notes[s] = { ...b.notes?.[s], ...a.notes?.[s] };
   }
-  return modifie ? res : local;
+  if (a.revus || b.revus) {
+    res.revus = {};
+    for (const s of saisons(a.revus, b.revus)) {
+      res.revus[s] = {};
+      for (const e of saisons(a.revus?.[s], b.revus?.[s])) res.revus[s][e] = unir(a.revus?.[s]?.[e], b.revus?.[s]?.[e]);
+    }
+  }
+  if (a.revusLe || b.revusLe) res.revusLe = unir(a.revusLe, b.revusLe);
+  return res;
 }
 
 /** Reprend le suivi fait en invité sans rien effacer dans le compte. */
@@ -154,7 +180,7 @@ export function fusionnerInvite(compte, invite) {
   for (const [cle, i] of Object.entries(invite)) {
     const c = res[cle];
     if (!c) { res[cle] = { ...i, attente: true }; continue; }
-    const fusion = { ...c, maj: Math.max(c.maj, i.maj) + 1, attente: true };
+    const fusion = { ...c, ...fusionnerExtras(c, i), maj: Math.max(c.maj, i.maj) + 1, attente: true };
     if (i.type === "tv") {
       fusion.vus = c.vus || {};
       for (const [s, eps] of Object.entries(i.vus || {})) {
@@ -170,113 +196,10 @@ export function fusionnerInvite(compte, invite) {
   return res;
 }
 
-const CLE_INVITE = "swochi_suivi_invite";
-const cleLocale = uid => (uid ? `swochi_suivi_${uid}` : CLE_INVITE);
-
-function lire(cle) {
-  try {
-    const v = JSON.parse(localStorage.getItem(cle) || "{}");
-    return v && typeof v === "object" && !Array.isArray(v) ? v : {};
-  } catch {
-    return {};
-  }
-}
-
-function ecrire(cle, valeur) {
-  try { localStorage.setItem(cle, JSON.stringify(valeur)); return true; } catch { return false; }
-}
-
-const versDoc = ({ attente, ...entree }) => entree;
-
 export function useSuivi(uid, surErreur) {
-  const [entrees, setEntrees] = useState({});
-  const entreesRef  = useRef({});
-  const uidRef      = useRef(uid);
-  const erreurRef   = useRef(surErreur);
-  const dejaSignale = useRef(false);
-  erreurRef.current = surErreur;
-
-  const appliquer = useCallback(suivantes => {
-    if (suivantes === entreesRef.current) return;
-    entreesRef.current = suivantes;
-    ecrire(cleLocale(uidRef.current), suivantes);
-    setEntrees(suivantes);
-  }, []);
-
-  const signaler = useCallback(e => {
-    console.error("Synchro du suivi :", e);
-    if (dejaSignale.current) return;
-    dejaSignale.current = true;
-    erreurRef.current?.();
-  }, []);
-
-  const pousser = useCallback((cle, entree) => {
-    const pour = uidRef.current;
-    if (!pour) return;
-    setDoc(doc(db, "users", pour, "suivi", cle.replace(":", "_")), versDoc(entree))
-      .then(() => {
-        const actuelle = entreesRef.current[cle];
-        if (uidRef.current !== pour || actuelle?.maj !== entree.maj) return;
-        appliquer({ ...entreesRef.current, [cle]: versDoc(actuelle) });
-      })
-      .catch(signaler);
-  }, [appliquer, signaler]);
-
-  useEffect(() => {
-    uidRef.current = uid;
-    dejaSignale.current = false;
-    const depart = lire(cleLocale(uid));
-    const invite = uid ? lire(CLE_INVITE) : {};
-    entreesRef.current = depart;
-    setEntrees(depart);
-    if (!uid) return undefined;
-
-    // Premier instantané : le compte d'abord, puis le suivi invité par-dessus,
-    // sinon une entrée invité récente masquerait les épisodes déjà en ligne.
-    let premier = true;
-    return onSnapshot(collection(db, "users", uid, "suivi"), { includeMetadataChanges: true }, snap => {
-      // Sans réseau, le premier instantané est vide : attendre celui du serveur.
-      if (premier && snap.metadata.fromCache) return;
-      const distant = {};
-      snap.forEach(d => { distant[d.id.replace("_", ":")] = d.data(); });
-      let suivantes = fusionnerDistant(entreesRef.current, distant);
-      if (premier && Object.keys(invite).length) {
-        suivantes = fusionnerInvite(suivantes, invite);
-        if (ecrire(cleLocale(uid), suivantes)) localStorage.removeItem(CLE_INVITE);
-      }
-      appliquer(suivantes);
-      if (!premier) return;
-      premier = false;
-      for (const [cle, e] of Object.entries(suivantes)) if (e.attente) pousser(cle, e);
-    }, signaler);
-  }, [uid, appliquer, pousser, signaler]);
-
-  const modifier = useCallback((film, transformer) => {
-    const cle = cleMedia(film);
-    const avant = entreesRef.current[cle];
-    const base = avant || { id: film.id, type: typeDe(film) };
-    const entree = { ...base, ...transformer(base), maj: Math.max(Date.now(), (avant?.maj || 0) + 1), attente: true };
-    appliquer({ ...entreesRef.current, [cle]: entree });
-    pousser(cle, entree);
-  }, [appliquer, pousser]);
-
-  /** Import : toutes les entrées d'un coup sur l'appareil, puis par lots vers le compte. */
-  const importer = useCallback(async nouvelles => {
-    const pour = uidRef.current;
-    const cles = Object.keys(nouvelles);
-    if (!cles.length) return;
-    appliquer({ ...entreesRef.current, ...nouvelles });
-    if (!pour) return;
-    for (let i = 0; i < cles.length; i += 200) {
-      const lot = writeBatch(db), partie = cles.slice(i, i + 200);
-      for (const cle of partie) lot.set(doc(db, "users", pour, "suivi", cle.replace(":", "_")), versDoc(nouvelles[cle]));
-      await lot.commit();
-      if (uidRef.current !== pour) return;
-      const suivantes = { ...entreesRef.current };
-      for (const cle of partie) if (suivantes[cle]?.maj === nouvelles[cle].maj) suivantes[cle] = versDoc(suivantes[cle]);
-      appliquer(suivantes);
-    }
-  }, [appliquer]);
+  const { entrees, modifier: modifierCle, importer } = useSynchro("suivi", uid, fusionnerInvite, surErreur);
+  const modifier = useCallback((film, transformer) =>
+    modifierCle(cleMedia(film), { id: film.id, type: typeDe(film) }, transformer), [modifierCle]);
 
   return useMemo(() => ({
     entrees,
@@ -287,6 +210,15 @@ export function useSuivi(uid, surErreur) {
       vus: { ...(b.vus || {}), [saison]: { ...(b.vus?.[saison] || {}), [episode]: date } },
     })),
     daterFilm: (film, date) => modifier(film, () => ({ vuLe: date })),
+    noter: (serie, saison, episode, avis) => modifier(serie, b => ({ notes: poser(b.notes, saison, episode, avis) })),
+    /** Remplace les dates des visionnages suivants (épisode ou film). */
+    changerRevus: (serie, saison, episode, dates) => modifier(serie, b => ({ revus: poser(b.revus, saison, episode, unir(dates)) })),
+    changerRevusFilm: (film, dates) => modifier(film, () => ({ revusLe: unir(dates) })),
+    // Un épisode vu pour la première fois ce jour-là n'est pas compté deux fois.
+    revoirSaison: (serie, saison, date) => modifier(serie, b => ({
+      revus: Object.entries(b.vus?.[saison] || {}).filter(([, vuLe]) => vuLe !== date)
+        .reduce((r, [e]) => poser(r, saison, e, unir(r?.[saison]?.[e], [date])), b.revus || {}),
+    })),
   }), [entrees, importer, modifier]);
 }
 

@@ -22,7 +22,7 @@ const VUES = [
   { cle: "journal",    libelle: "Journal" },
 ];
 
-export default function Suivi({ vue, onVue, listes, onRanger, onRechercher, onDecouvrir, retourEnfantRef }) {
+export default function Suivi({ vue, onVue, listes, genres, onRanger, onRechercher, onDecouvrir, retourEnfantRef }) {
   return (
     <div style={{ width: "100%" }}>
       <div role="group" aria-label="Vues du suivi" className="segments">
@@ -33,7 +33,7 @@ export default function Suivi({ vue, onVue, listes, onRanger, onRechercher, onDe
       {vue === "calendrier"
         ? <Calendrier listes={listes} onRechercher={onRechercher} retourEnfantRef={retourEnfantRef} />
         : vue === "journal"
-        ? <Journal listes={listes} retourEnfantRef={retourEnfantRef} />
+        ? <Journal listes={listes} genres={genres} retourEnfantRef={retourEnfantRef} />
         : <AReprendre series={listes.enCours} onRanger={onRanger} onRechercher={onRechercher} onDecouvrir={onDecouvrir} retourEnfantRef={retourEnfantRef} />}
     </div>
   );

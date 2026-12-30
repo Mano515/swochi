@@ -1,9 +1,11 @@
 /* Vue Journal : statistiques puis ce qui a été vu, jour par jour. */
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { bilanAnnee, dessinerBilan } from "./bilan";
 import FicheFilm from "./FicheFilm";
 import { typeDe } from "./filtres";
 import { anneesDe, formaterTemps, parJour, statistiques, titresAMesurer, visionnages } from "./journalDonnees";
+import { partagerFichier } from "./partagerFichier";
 import { useMetaListes } from "./metaListes";
 import { useSuiviContexte } from "./suiviDonnees";
 
@@ -11,7 +13,7 @@ const PAS = 30; // jours affichés à la fois
 const pluriel = (n, mot) => `${n.toLocaleString("fr-FR")} ${mot}${n > 1 ? "s" : ""}`;
 const nomMois = (cle, format) => new Date(Number(cle.slice(0, 4)), Number(cle.slice(5, 7)) - 1, 1).toLocaleDateString("fr-FR", format);
 
-export default function Journal({ listes, retourEnfantRef }) {
+export default function Journal({ listes, genres, retourEnfantRef }) {
   const { entrees } = useSuiviContexte();
   const vues = useMemo(() => visionnages(listes, entrees), [listes, entrees]);
   const annees = useMemo(() => anneesDe(vues), [vues]);
@@ -55,6 +57,8 @@ export default function Journal({ listes, retourEnfantRef }) {
         {!annee && <p className="suivi-note">Les films de Déjà vu sans date comptent dans le total. Une série compte par épisodes cochés.</p>}
       </section>
 
+      {annee && jours.length > 0 && !etat.enCours && <Bilan key={annee} calculer={() => bilanAnnee(vues, metas, genres, annee)} annee={annee} />}
+
       {jours.slice(0, nbJours).map(({ date, lignes }) => {
         const mois = nomMois(date, { month: "long", year: "numeric" });
         const nouveau = mois !== moisCourant;
@@ -78,6 +82,38 @@ export default function Journal({ listes, retourEnfantRef }) {
       })}
       {jours.length > nbJours && <button type="button" className="suivi-btn" style={{ width: "100%", marginTop: "12px" }} onClick={() => setNbJours(n => n + PAS)}>Voir plus</button>}
       {jours.length === 0 && <p className="suivi-note">Aucun visionnage daté pour l'instant.</p>}
+    </div>
+  );
+}
+
+/* L'image est montrée avant d'être partagée : rien ne part sans un second appui. */
+function Bilan({ calculer, annee }) {
+  const [etat, setEtat] = useState("ferme"); // ferme | dessin | pret | erreur
+  const [image, setImage] = useState(null);
+  const url = useMemo(() => (image ? URL.createObjectURL(image) : null), [image]);
+  useEffect(() => () => { if (url) URL.revokeObjectURL(url); }, [url]);
+
+  async function ouvrir() {
+    setEtat("dessin");
+    try { setImage(await dessinerBilan(calculer())); setEtat("pret"); } catch (e) { console.error("Bilan :", e); setEtat("erreur"); }
+  }
+  async function partager() {
+    try { await partagerFichier(`swochi-${annee}.png`, image, { menu: true }); } catch (e) { console.error("Partage du bilan :", e); setEtat("erreur"); }
+  }
+
+  if (etat !== "pret") return (
+    <div className="bilan">
+      <button type="button" className="suivi-btn" disabled={etat === "dessin"} onClick={ouvrir}>{etat === "dessin" ? "Préparation…" : `Voir mon bilan ${annee}`}</button>
+      {etat === "erreur" && <p role="alert">Le bilan n'a pas pu être préparé. Réessaie.</p>}
+    </div>
+  );
+  return (
+    <div className="bilan">
+      <img src={url} alt={`Mon bilan ${annee}`} />
+      <div className="donnees-actions">
+        <button type="button" className="suivi-btn suivi-btn--plein" onClick={partager}>Partager l'image</button>
+        <button type="button" className="suivi-btn" onClick={() => setEtat("ferme")}>Fermer</button>
+      </div>
     </div>
   );
 }

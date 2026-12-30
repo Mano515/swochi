@@ -44,6 +44,29 @@ export function normaliserMedia(raw, mediaTypeParDefaut = "movie") {
 }
 
 /* ── Tris ───────────────────────────────────────── */
+// Ne stocke que les champs utiles à MesFilms, Match et Profil (sans synopsis :
+// FicheFilm le charge à la demande) pour rester largement sous la limite 1 Mo Firestore.
+// mediaType n'est stocké que pour les séries ("tv") afin d'économiser de l'espace et rester rétrocompatible.
+export function compacterFilm(f, avecGenres = true) {
+  const out = {
+    id: f.id,
+    title: f.title || f.name || "",
+    poster_path: f.poster_path || null,
+    release_date: (f.release_date || f.first_air_date || "").slice(0, 4),
+    vote_average: f.vote_average ? Math.round(f.vote_average * 10) / 10 : 0,
+  };
+  if (typeDe(f) === "tv") {
+    out.mediaType = "tv";
+  }
+  if (avecGenres && Array.isArray(f.genre_ids) && f.genre_ids.length) {
+    out.genre_ids = f.genre_ids;
+  }
+  if (f.avis) {
+    out.avis = f.avis;
+  }
+  return out;
+}
+
 export const TRIS = [
   { valeur: "popularity.desc",           label: "Populaires"  },
   { valeur: "vote_average.desc",         label: "Mieux notés" },
