@@ -1226,3 +1226,66 @@ h1, h2, h3 {
   background: var(--accent-doux); color: var(--accent-txt); border: 1px solid rgb(var(--accent-rvb) / 0.35);
   border-radius: var(--r-pill); font: inherit; font-size: var(--t-xs); font-weight: 700;
 }
+
+/* ── Vues du Suivi, calendrier, rappels ───────────── */
+.segments {
+  display: flex; gap: 4px; padding: 4px; margin-bottom: 18px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-pill);
+}
+.segments button {
+  flex: 1; min-width: 0; min-height: var(--touch); padding: 0 6px; border: 0; border-radius: var(--r-pill);
+  background: none; color: var(--text); font: inherit; font-size: var(--t-sm); font-weight: 700; cursor: pointer;
+}
+.segments button[aria-pressed="true"] { background: var(--accent); color: #fff; }
+.segments--discret button[aria-pressed="true"] { background: var(--surface-3); color: var(--text); }
+.calendrier-ligne { width: 100%; flex-wrap: nowrap; justify-content: flex-start; background: var(--surface); border: 1px solid var(--border); padding: 10px; }
+.rappels { margin-bottom: 14px; padding: 4px 16px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md); }
+.rappels button {
+  width: 100%; min-height: 56px; display: flex; align-items: center; justify-content: space-between; gap: 14px;
+  padding: 8px 0; background: none; border: 0; color: var(--text); font: inherit; text-align: left; cursor: pointer;
+}
+.rappels strong { display: block; font-size: var(--t-sm); }
+.rappels small { font-size: var(--t-xs); color: var(--text-2); }
+.rappels p { margin: 0 0 12px; font-size: var(--t-sm); color: var(--text); }
+.interrupteur { width: 50px; height: 30px; flex-shrink: 0; border-radius: 99px; background: var(--surface-3); border: 1px solid var(--border-2); position: relative; transition: background 0.15s; }
+.interrupteur::after { content: ""; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; box-shadow: var(--shadow-sm); transition: transform 0.15s; }
+[aria-checked="true"] > .interrupteur { background: var(--accent); }
+[aria-checked="true"] > .interrupteur::after { transform: translateX(20px); }
+
+/* ── Journal et statistiques ──────────────────────── */
+.periodes { display: flex; gap: 8px; margin-bottom: 14px; overflow-x: auto; scrollbar-width: none; }
+.periodes .suivi-btn { flex-shrink: 0; }
+.periodes [aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+.stats { padding: 20px; margin-bottom: 24px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md); color: var(--text); font-size: var(--t-sm); }
+.stats p { margin: 0; }
+.stats .suivi-note { margin-top: 10px; }
+.stats-temps { font-size: var(--t-2xl); font-weight: 800; }
+.barres { display: flex; gap: 2px; margin-top: 18px; }
+.barres button { flex: 1; min-width: 0; padding: 0; border: 0; background: none; color: var(--text); font: inherit; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.barre-zone { height: 96px; width: 100%; display: flex; align-items: flex-end; justify-content: center; border-bottom: 1px solid var(--border-2); }
+.barre-zone > span { width: 70%; max-width: 24px; background: var(--accent); opacity: 0.6; border-radius: 4px 4px 0 0; }
+.barres [aria-pressed="true"] .barre-zone > span { opacity: 1; }
+.barres small { min-width: 22px; padding: 2px 0; border-radius: var(--r-pill); font-size: var(--t-xs); text-align: center; }
+.barres [aria-pressed="true"] small { background: var(--surface-3); font-weight: 800; }
+.barres-detail { margin-top: 12px !important; line-height: 1.5; }
+.barres-detail strong { display: inline-block; }
+.barres-detail strong::first-letter, .journal-mois::first-letter { text-transform: uppercase; }
+.journal-mois { margin-top: 22px; }
+.journal-ligne { width: 100%; min-height: 72px; display: flex; align-items: center; gap: 12px; padding: 6px 0; background: none; border: 0; border-bottom: 1px solid var(--divider); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.journal-jour { width: 36px; flex-shrink: 0; display: flex; flex-direction: column; align-items: center; }
+.journal-jour strong { font-size: var(--t-lg); line-height: 1.1; }
+.journal-jour small { font-size: var(--t-xs); }
+.journal-ligne img, .journal-sans-affiche { width: 40px; height: 60px; flex-shrink: 0; object-fit: cover; border-radius: var(--r-xs); background: var(--surface-3); display: flex; align-items: center; justify-content: center; }
+
+/* ── Mes données ──────────────────────────────────── */
+.donnees { margin-top: 12px; color: var(--text); font-size: var(--t-sm); line-height: 1.55; }
+.donnees-bloc { padding: 18px 20px; margin-bottom: 12px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md); }
+.donnees-bloc h3 { margin: 0 0 8px; font-size: var(--t-md); font-weight: 700; }
+.donnees-bloc p { margin: 0 0 12px; }
+.donnees-bloc summary { min-height: var(--touch); display: flex; align-items: center; font-weight: 700; cursor: pointer; }
+.donnees-bloc ul { margin: 0 0 12px; padding-left: 20px; max-height: 220px; overflow-y: auto; }
+.donnees-bloc label { display: block; margin-bottom: 14px; font-weight: 600; }
+.donnees-bloc input[type="password"] { display: block; width: 100%; min-height: var(--touch); margin-top: 6px; padding: 0 14px; box-sizing: border-box; background: var(--input-bg); border: 1px solid var(--input-border); border-radius: var(--r-sm); color: var(--text); font: inherit; }
+.donnees-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.donnees-danger { background: #c62828; border-color: #c62828; color: #fff; }
+.donnees-lien { display: inline-flex; align-items: center; min-height: var(--touch); color: var(--accent-txt); font-weight: 700; }

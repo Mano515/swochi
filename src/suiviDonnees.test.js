@@ -75,7 +75,7 @@ test('écran Suivi : cocher avance d un épisode, un double appui n en coche qu 
   process.env.REACT_APP_TMDB_KEY = 'test';
   function Banc() {
     const suivi = useSuivi(null);
-    return <SuiviContext.Provider value={suivi}><Suivi series={[serie]} /></SuiviContext.Provider>;
+    return <SuiviContext.Provider value={suivi}><Suivi listes={{ enCours: [serie] }} /></SuiviContext.Provider>;
   }
   render(<Banc />);
   const bouton = n => screen.findByRole('button', { name: `Marquer vu : Ma série, saison 1 épisode ${n}` });

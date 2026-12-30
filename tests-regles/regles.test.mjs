@@ -92,6 +92,17 @@ test("un compte d'avant la séparation se prépare tout seul", async () => {
   await lot.commit();
 });
 
+test("supprimer son compte efface tout ce qui lui appartient, et rien d'autre", async () => {
+  const zoe = client("zoe");
+  await setDoc(doc(zoe, "usernames/zoe"), { uid: "zoe" });
+  await setDoc(doc(zoe, "users/zoe"), { username: "zoe", amis: [] });
+  await setDoc(doc(zoe, "partage/zoe"), { aVoir: [] });
+  await setDoc(doc(zoe, "users/zoe/suivi/tv_1"), { id: 1 });
+  for (const chemin of ["usernames/zoe", "users/zoe", "partage/zoe", "users/zoe/suivi/tv_1"]) await refuse(deleteDoc(doc(eve, chemin)));
+  for (const chemin of ["partage/zoe", "users/zoe/suivi/tv_1", "users/zoe", "usernames/zoe"]) await deleteDoc(doc(zoe, chemin));
+  assert.equal((await getDoc(doc(eve, "usernames/zoe"))).exists(), false);
+});
+
 test("les demandes d'amis ne se falsifient pas", async () => {
   const base = { fromUid: "eve", fromUsername: "eve", toUid: "bob", toUsername: "bob", status: "pending" };
   await refuse(addDoc(collection(eve, "friendRequests"), { ...base, status: "accepted" }));

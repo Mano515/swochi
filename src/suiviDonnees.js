@@ -12,7 +12,7 @@
 ══════════════════════════════════════════════════ */
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { collection, doc, onSnapshot, setDoc } from "firebase/firestore";
+import { collection, doc, onSnapshot, setDoc, writeBatch } from "firebase/firestore";
 import { db } from "./firebase";
 import { cleMedia, typeDe } from "./filtres";
 
@@ -258,15 +258,34 @@ export function useSuivi(uid, surErreur) {
     pousser(cle, entree);
   }, [appliquer, pousser]);
 
+  /** Import : toutes les entrées d'un coup sur l'appareil, puis par lots vers le compte. */
+  const importer = useCallback(async nouvelles => {
+    const pour = uidRef.current;
+    const cles = Object.keys(nouvelles);
+    if (!cles.length) return;
+    appliquer({ ...entreesRef.current, ...nouvelles });
+    if (!pour) return;
+    for (let i = 0; i < cles.length; i += 200) {
+      const lot = writeBatch(db), partie = cles.slice(i, i + 200);
+      for (const cle of partie) lot.set(doc(db, "users", pour, "suivi", cle.replace(":", "_")), versDoc(nouvelles[cle]));
+      await lot.commit();
+      if (uidRef.current !== pour) return;
+      const suivantes = { ...entreesRef.current };
+      for (const cle of partie) if (suivantes[cle]?.maj === nouvelles[cle].maj) suivantes[cle] = versDoc(suivantes[cle]);
+      appliquer(suivantes);
+    }
+  }, [appliquer]);
+
   return useMemo(() => ({
     entrees,
+    importer,
     marquer:   (serie, episodes, date) => modifier(serie, b => ({ vus: ajouterVus(b.vus, episodes, date) })),
     demarquer: (serie, episodes)       => modifier(serie, b => ({ vus: retirerVus(b.vus, episodes) })),
     daterEpisode: (serie, saison, episode, date) => modifier(serie, b => ({
       vus: { ...(b.vus || {}), [saison]: { ...(b.vus?.[saison] || {}), [episode]: date } },
     })),
     daterFilm: (film, date) => modifier(film, () => ({ vuLe: date })),
-  }), [entrees, modifier]);
+  }), [entrees, importer, modifier]);
 }
 
 export const SuiviContext = createContext(null);

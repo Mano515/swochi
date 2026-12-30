@@ -1,0 +1,105 @@
+/* Vue Journal : statistiques puis ce qui a été vu, jour par jour. */
+
+import { useMemo, useState } from "react";
+import FicheFilm from "./FicheFilm";
+import { typeDe } from "./filtres";
+import { anneesDe, formaterTemps, parJour, statistiques, titresAMesurer, visionnages } from "./journalDonnees";
+import { useMetaListes } from "./metaListes";
+import { useSuiviContexte } from "./suiviDonnees";
+
+const PAS = 30; // jours affichés à la fois
+const pluriel = (n, mot) => `${n.toLocaleString("fr-FR")} ${mot}${n > 1 ? "s" : ""}`;
+const nomMois = (cle, format) => new Date(Number(cle.slice(0, 4)), Number(cle.slice(5, 7)) - 1, 1).toLocaleDateString("fr-FR", format);
+
+export default function Journal({ listes, retourEnfantRef }) {
+  const { entrees } = useSuiviContexte();
+  const vues = useMemo(() => visionnages(listes, entrees), [listes, entrees]);
+  const annees = useMemo(() => anneesDe(vues), [vues]);
+  const [choix, setChoix] = useState(undefined); // undefined : année la plus récente
+  const annee = choix === undefined ? annees[0] ?? null : choix;
+  const [nbJours, setNbJours] = useState(PAS);
+  const [detail, setDetail] = useState(null);
+
+  const aMesurer = useMemo(() => titresAMesurer(listes, entrees), [listes, entrees]);
+  const { metas, etat, reessayer } = useMetaListes(aMesurer, true);
+  const stats = useMemo(() => statistiques(vues, listes, entrees, metas, annee), [vues, listes, entrees, metas, annee]);
+  const jours = useMemo(() => parJour(annee ? vues.filter(v => v.date.startsWith(`${annee}-`)) : vues), [vues, annee]);
+
+  if (aMesurer.length === 0) return (
+    <div className="suivi-vide">
+      <p style={{ fontSize: "var(--t-lg)", fontWeight: "800" }}>Ton journal est vide</p>
+      <p>Coche un épisode ou range un film dans Déjà vu : il apparaîtra ici avec sa date et ton temps passé.</p>
+    </div>
+  );
+
+  let moisCourant = "";
+  return (
+    <div style={{ width: "100%" }}>
+      <FicheFilm film={detail} suiviEpisodes={Boolean(detail) && typeDe(detail) === "tv"} onClose={() => setDetail(null)} retourEnfantRef={retourEnfantRef} />
+
+      <div role="group" aria-label="Période" className="periodes">
+        {[null, ...annees].map(a => (
+          <button key={a ?? "tout"} type="button" className="suivi-btn" aria-pressed={annee === a} onClick={() => { setChoix(a); setNbJours(PAS); }}>{a ?? "Tout"}</button>
+        ))}
+      </div>
+
+      <section aria-label="Statistiques" className="stats">
+        <p className="stats-temps">{formaterTemps(stats.total.minutes)}</p>
+        <p>{pluriel(stats.total.films, "film")} · {pluriel(stats.total.episodes, "épisode")}</p>
+        {etat.enCours
+          ? <p role="status" className="suivi-note">Lecture des durées, {etat.fait} sur {etat.total}…</p>
+          : etat.echecs > 0
+            ? <button type="button" className="suivi-btn" onClick={reessayer}>Relire les durées manquantes</button>
+            : stats.total.inconnus > 0 && <p className="suivi-note">Durée inconnue pour {pluriel(stats.total.inconnus, "titre")}, non compté{stats.total.inconnus > 1 ? "s" : ""}.</p>}
+        {stats.colonnes.some(c => c.minutes > 0) && <Barres key={annee ?? "tout"} colonnes={stats.colonnes} parMois={Boolean(annee)} />}
+        {!annee && <p className="suivi-note">Les films de Déjà vu sans date comptent dans le total. Une série compte par épisodes cochés.</p>}
+      </section>
+
+      {jours.slice(0, nbJours).map(({ date, lignes }) => {
+        const mois = nomMois(date, { month: "long", year: "numeric" });
+        const nouveau = mois !== moisCourant;
+        moisCourant = mois;
+        const [a, m, j] = date.split("-").map(Number);
+        return (
+          <div key={date}>
+            {nouveau && <h2 className="suivi-titre journal-mois">{mois}</h2>}
+            {lignes.map((l, i) => (
+              <button key={l.id} type="button" className="journal-ligne" onClick={() => setDetail(l.film)}
+                aria-label={`${l.film.title}, ${l.texte}, ${new Date(a, m - 1, j).toLocaleDateString("fr-FR", { day: "numeric", month: "long" })}`}>
+                <span className="journal-jour">{i === 0 && <><strong>{j}</strong><small>{new Date(a, m - 1, j).toLocaleDateString("fr-FR", { weekday: "short" })}</small></>}</span>
+                {l.film.poster_path
+                  ? <img src={`https://image.tmdb.org/t/p/w92${l.film.poster_path}`} alt="" loading="lazy" decoding="async" />
+                  : <span className="journal-sans-affiche">{typeDe(l.film) === "tv" ? "📺" : "🎬"}</span>}
+                <span className="suivi-carte-texte"><strong>{l.film.title}</strong><small>{l.texte}</small></span>
+              </button>
+            ))}
+          </div>
+        );
+      })}
+      {jours.length > nbJours && <button type="button" className="suivi-btn" style={{ width: "100%", marginTop: "12px" }} onClick={() => setNbJours(n => n + PAS)}>Voir plus</button>}
+      {jours.length === 0 && <p className="suivi-note">Aucun visionnage daté pour l'instant.</p>}
+    </div>
+  );
+}
+
+/* Une seule mesure (le temps), donc une seule couleur ; le détail suit la barre choisie. */
+function Barres({ colonnes, parMois }) {
+  const max = Math.max(...colonnes.map(c => c.minutes));
+  const [choisie, setChoisie] = useState(() => colonnes.reduce((r, c) => (c.minutes > 0 ? c.cle : r), ""));
+  const c = colonnes.find(x => x.cle === choisie) || colonnes[colonnes.length - 1];
+  const nom = (cle, court) => (parMois ? nomMois(cle, { month: court ? "narrow" : "long" }) : cle);
+  return (
+    <div>
+      <div role="group" aria-label={parMois ? "Temps par mois" : "Temps par année"} className="barres">
+        {colonnes.map(x => (
+          <button key={x.cle} type="button" aria-pressed={x.cle === c.cle} onClick={() => setChoisie(x.cle)}
+            aria-label={`${nom(x.cle)} : ${formaterTemps(x.minutes)}`}>
+            <span className="barre-zone"><span style={{ height: x.minutes ? `max(3px, ${(x.minutes / max) * 100}%)` : 0 }} /></span>
+            <small>{parMois || colonnes.length <= 8 ? nom(x.cle, true) : `${x.cle.slice(2)}`}</small>
+          </button>
+        ))}
+      </div>
+      <p aria-live="polite" className="barres-detail"><strong>{nom(c.cle)} : {formaterTemps(c.minutes)}</strong><br />{pluriel(c.films, "film")} · {pluriel(c.episodes, "épisode")}</p>
+    </div>
+  );
+}

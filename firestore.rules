@@ -31,8 +31,10 @@ service cloud.firestore {
       allow get:    if request.auth != null;
       allow create: if request.auth != null
                     && request.resource.data.uid == request.auth.uid;
-      // Un pseudo est définitif : ni modification ni suppression
-      allow update, delete: if false;
+      // Un pseudo ne se modifie pas ; il se libère à la suppression du compte
+      allow update: if false;
+      allow delete: if request.auth != null
+                    && resource.data.uid == request.auth.uid;
     }
 
     // ── Demandes d'amis ───────────────────────────────────────────────────────

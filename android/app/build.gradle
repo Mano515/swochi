@@ -1,5 +1,11 @@
 apply plugin: 'com.android.application'
 
+// Signature de la version publiée : android/swochi.keystore.properties (jamais committé)
+//   storeFile=C:/chemin/swochi.jks  storePassword=…  keyAlias=swochi  keyPassword=…
+def cleFichier = rootProject.file('swochi.keystore.properties')
+def cle = new Properties()
+if (cleFichier.exists()) cleFichier.withReader('UTF-8') { cle.load(it) }
+
 android {
     namespace "com.swochi.app"
     compileSdk rootProject.ext.compileSdkVersion
@@ -7,8 +13,8 @@ android {
         applicationId "com.swochi.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0"
+        versionCode 2
+        versionName "1.1"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -16,8 +22,19 @@ android {
             ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    signingConfigs {
+        if (cleFichier.exists()) {
+            release {
+                storeFile file(cle['storeFile'])
+                storePassword cle['storePassword']
+                keyAlias cle['keyAlias']
+                keyPassword cle['keyPassword']
+            }
+        }
+    }
     buildTypes {
         release {
+            if (cleFichier.exists()) signingConfig signingConfigs.release
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }

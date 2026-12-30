@@ -28,6 +28,10 @@
       "providers": [
         "google.com"
       ]
+    },
+    "LocalNotifications": {
+      "smallIcon": "ic_stat_swochi",
+      "iconColor": "#1d63cd"
     }
   }
 }

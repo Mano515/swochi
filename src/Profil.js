@@ -1,4 +1,5 @@
 import { cleMedia, typeDe } from "./filtres";
+import MesDonnees from "./MesDonnees";
 
 /* ── Portrait de goûts ────────────────────────────
    Tout se calcule sur les listes déjà en mémoire :
@@ -35,7 +36,7 @@ function portrait(films, genres) {
   return { tops, decennie, moyenne, total: films.length };
 }
 
-function Profil({ username, user, listes: listesBrut, genres = [], isGuest, onSeConnecter }) {
+function Profil({ username, user, listes: listesBrut, genres = [], isGuest, onSeConnecter, onImporter }) {
   const listes = {
     aVoir:        listesBrut?.aVoir || [],
     enCours:      listesBrut?.enCours || [],
@@ -152,6 +153,8 @@ function Profil({ username, user, listes: listesBrut, genres = [], isGuest, onSe
 
       {/* Portrait de goûts */}
       <PortraitCard portrait={portrait(filmsAimes, genres)} />
+
+      <MesDonnees user={user} username={username} listes={listes} onImporter={onImporter} />
 
     </div>
   );

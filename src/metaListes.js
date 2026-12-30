@@ -11,7 +11,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ANNEE_MAX, ANNEE_MIN, DUREE_MAX, PLATEFORMES, cleMedia, typeDe } from "./filtres";
 
 const TMDB_KEY = process.env.REACT_APP_TMDB_KEY;
-const CLE_CACHE = "swochi_meta_listes_v1";
+const CLE_CACHE = "swochi_meta_listes_v2";
 const FRAICHEUR_MS = 7 * 24 * 60 * 60 * 1000;
 const PARALLELE = 5;
 const IDS_PLATEFORMES = new Set(PLATEFORMES.map(p => p.id));
@@ -72,7 +72,7 @@ export function compter(films, valeursDe) {
   return [...n.entries()].sort((a, b) => b[1] - a[1] || ordreAlpha(String(a[0]), String(b[0])));
 }
 
-/** p plateformes (abonnement, France) · r réalisateurs ou créateurs · d durée · g genres · t date de lecture */
+/** p plateformes (abonnement, France) · r réalisateurs ou créateurs · d durée d'un film · e durée d'un épisode · g genres · t date de lecture */
 export function extraireMeta(d, mediaType) {
   const noms = mediaType === "tv"
     ? (d.created_by || []).map(c => c.name)
@@ -81,6 +81,7 @@ export function extraireMeta(d, mediaType) {
     p: [...new Set((d["watch/providers"]?.results?.FR?.flatrate || []).map(x => x.provider_id))].filter(id => IDS_PLATEFORMES.has(id)),
     r: [...new Set(noms.filter(Boolean))].slice(0, 4),
     d: mediaType === "tv" ? 0 : d.runtime || 0,
+    ...(mediaType === "tv" ? { e: d.episode_run_time?.[0] || d.last_episode_to_air?.runtime || 0 } : {}),
     g: (d.genres || []).map(g => g.id),
     t: Date.now(),
   };
@@ -89,6 +90,7 @@ export function extraireMeta(d, mediaType) {
 let cache = null;
 function lireCache() {
   if (cache) return cache;
+  try { localStorage.removeItem("swochi_meta_listes_v1"); } catch { /* sans gravité */ }
   try { cache = JSON.parse(localStorage.getItem(CLE_CACHE)) || {}; } catch { cache = {}; }
   return cache;
 }

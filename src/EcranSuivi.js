@@ -1,7 +1,9 @@
-/* Écran Suivi : où reprendre chaque série en cours. */
+/* Écran Suivi : séries à reprendre, calendrier des sorties, journal. */
 
 import { useEffect, useRef, useState } from "react";
 import FicheFilm, { chargerDetailsMedia } from "./FicheFilm";
+import Calendrier from "./EcranCalendrier";
+import Journal from "./EcranJournal";
 import { cleMedia, typeDe } from "./filtres";
 import { IconeCoche } from "./Icones";
 import { vibrer } from "./native";
@@ -14,7 +16,30 @@ const SECTIONS = [
   { statut: "erreur",     titre: "Informations indisponibles" },
 ];
 
-export default function Suivi({ series, onRanger, onRechercher, onDecouvrir, retourEnfantRef }) {
+const VUES = [
+  { cle: "reprendre",  libelle: "À reprendre" },
+  { cle: "calendrier", libelle: "Calendrier" },
+  { cle: "journal",    libelle: "Journal" },
+];
+
+export default function Suivi({ vue, onVue, listes, onRanger, onRechercher, onDecouvrir, retourEnfantRef }) {
+  return (
+    <div style={{ width: "100%" }}>
+      <div role="group" aria-label="Vues du suivi" className="segments">
+        {VUES.map(v => (
+          <button key={v.cle} type="button" aria-pressed={vue === v.cle} onClick={() => onVue(v.cle)}>{v.libelle}</button>
+        ))}
+      </div>
+      {vue === "calendrier"
+        ? <Calendrier listes={listes} onRechercher={onRechercher} retourEnfantRef={retourEnfantRef} />
+        : vue === "journal"
+        ? <Journal listes={listes} retourEnfantRef={retourEnfantRef} />
+        : <AReprendre series={listes.enCours} onRanger={onRanger} onRechercher={onRechercher} onDecouvrir={onDecouvrir} retourEnfantRef={retourEnfantRef} />}
+    </div>
+  );
+}
+
+function AReprendre({ series, onRanger, onRechercher, onDecouvrir, retourEnfantRef }) {
   const suivi = useSuiviContexte();
   const [etats, setEtats] = useState({});
   const [detailCle, setDetailCle] = useState(null);

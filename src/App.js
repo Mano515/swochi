@@ -17,7 +17,10 @@ import SplashScreen from "./SplashScreen";
 import Recherche    from "./Recherche";
 import { differences, ecrireAttente, enregistrerListes, lireAttente, preparerPartage, rejouer } from "./partage";
 import Suivi        from "./EcranSuivi";
-import { SuiviContext, jourLocal, useSuivi } from "./suiviDonnees";
+import { SuiviContext, estVu, jourLocal, useSuivi } from "./suiviDonnees";
+import { fusionnerImport } from "./importDonnees";
+import { evenementsPourNotifications } from "./calendrierDonnees";
+import { ecouterRappels, programmerRappels, rappelsActifs, rappelsDisponibles } from "./notifications";
 import { useBoutonRetour, vibrer } from "./native";
 import { ICONES_NAV, IconeSoleil, IconeLune, IconeCroix, IconeOeil, IconeCoeur, IconeRetour, IconeRecherche, IconeFleche } from "./Icones";
 import PanneauFiltres, { BoutonFiltres } from "./PanneauFiltres";
@@ -199,6 +202,7 @@ function App() {
 
   // UI
   const [onglet, setOnglet]               = useState("swipe");
+  const [vueSuivi, setVueSuivi]           = useState("reprendre"); // "reprendre" | "calendrier" | "journal"
   const [menuOuvert, setMenuOuvert]       = useState(false);
   const [rechercheOuverte, setRechercheOuverte] = useState(false);
   const [filtresOuverts, setFiltresOuverts]     = useState(false);
@@ -284,6 +288,25 @@ function App() {
     setMenuOuvert(false);
   }
 
+  // ── Rappels du calendrier (Android) ─────────────────────────────────────────
+  // Reprogrammés une fois par ouverture, une fois les listes chargées.
+  useEffect(() => ecouterRappels(() => { setOnglet("suivi"); setVueSuivi("calendrier"); }), []);
+  const listesRef = useRef(listes);
+  listesRef.current = listes;
+  const suiviEntreesRef = useRef(suiviBase.entrees);
+  suiviEntreesRef.current = suiviBase.entrees;
+  const listesPretes = username !== null || isGuest;
+  useEffect(() => {
+    if (!rappelsDisponibles || !rappelsActifs() || !listesPretes || loading) return undefined;
+    const ctrl = new AbortController();
+    const minuteur = setTimeout(() => { // après le démarrage, pour ne pas ralentir l'ouverture
+      evenementsPourNotifications(listesRef.current, ctrl.signal)
+        .then(evts => ctrl.signal.aborted ? 0 : programmerRappels(evts, e => e.genre === "episode" && estVu(suiviEntreesRef.current[e.cle]?.vus, e.saison, e.episode)))
+        .catch(e => console.error("Rappels :", e));
+    }, 8000);
+    return () => { clearTimeout(minuteur); ctrl.abort(); };
+  }, [listesPretes, loading, user]);
+
   // Bouton retour Android : on ferme d'abord le sous-panneau éventuel, puis
   // les modales, puis on revient sur Découvrir. Si rien à fermer, false ferme l'app.
   useBoutonRetour(() => {
@@ -293,6 +316,7 @@ function App() {
     if (filtresOuverts)     { setFiltresOuverts(false);   return true; }
     if (loginModalOuvert)   { setLoginModalOuvert(false); return true; }
     if (showGuestPrompt)    { setShowGuestPrompt(false);  return true; }
+    if (onglet === "suivi" && vueSuivi !== "reprendre") { setVueSuivi("reprendre"); return true; }
     if (onglet !== "swipe") { setOnglet("swipe");         return true; }
     return false;
   });
@@ -710,6 +734,19 @@ function App() {
     if (de === "aVoir" && vers === "dejavu" && typeDe(film) === "movie" && !suiviBase.entrees[cm]?.vuLe) {
       suiviBase.daterFilm(film, jourLocal());
     }
+  }
+
+  // Fusionne un import (Profil, Mes données) dans les listes et le suivi
+  function importerDonnees(trouves) {
+    const fusion = fusionnerImport(listes, suiviBase.entrees, trouves);
+    const newListes = compacterListes(fusion.listes);
+    const newSwiped = clesSwipesDe(newListes);
+    setListes(newListes);
+    majDejaSwiped(newSwiped);
+    setFilms(prev => prev.filter((f, i) => i < index || !dejaSwipedRef.current.has(cleMedia(f))));
+    sauvegarderListes(newListes, newSwiped);
+    // Déjà gardé sur l'appareil : un envoi interrompu reprend au lancement suivant.
+    suiviBase.importer(fusion.suivi).catch(e => console.error("Import du suivi :", e));
   }
 
   // Supprime un titre d'une liste (depuis "Mes listes")
@@ -1146,7 +1183,9 @@ function App() {
             <div className="onglet-content">
               <ErrorBoundary>
                 <Suivi
-                  series={listes.enCours}
+                  vue={vueSuivi}
+                  onVue={setVueSuivi}
+                  listes={listes}
                   onRanger={s => handleDeplacer(s, "enCours", "dejavu")}
                   onRechercher={() => setRechercheOuverte(true)}
                   onDecouvrir={() => setOnglet("swipe")}
@@ -1175,7 +1214,7 @@ function App() {
           {onglet === "profil" && (
             <div className="onglet-content">
               <ErrorBoundary>
-                <Profil username={username} user={user} listes={listes} genres={tousGenres} isGuest={isGuest} onSeConnecter={ouvrirConnexion} />
+                <Profil username={username} user={user} listes={listes} genres={tousGenres} isGuest={isGuest} onSeConnecter={ouvrirConnexion} onImporter={importerDonnees} />
               </ErrorBoundary>
             </div>
           )}
