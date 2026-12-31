@@ -14,13 +14,13 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
-        registerPlugin(SystemBarsPlugin.class);
+        registerPlugin(BarresSystemePlugin.class);
         registerPlugin(WidgetPlugin.class);
         super.onCreate(savedInstanceState);
     }
 
-    @CapacitorPlugin(name = "SystemBars")
-    public static class SystemBarsPlugin extends Plugin {
+    @CapacitorPlugin(name = "BarresSysteme")
+    public static class BarresSystemePlugin extends Plugin {
         @PluginMethod
         public void setTheme(final PluginCall call) {
             final boolean isLight = Boolean.TRUE.equals(call.getBoolean("light", false));

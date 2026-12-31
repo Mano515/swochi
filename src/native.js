@@ -15,7 +15,7 @@ import { Haptics, ImpactStyle } from "@capacitor/haptics";
 
 export const estNatif = Capacitor.isNativePlatform();
 
-const SystemBars = registerPlugin("SystemBars");
+const BarresSysteme = registerPlugin("BarresSysteme");
 
 // Couleurs des barres système, alignées sur --bg dans index.css
 const COULEUR_BARRE = { dark: "#15181d", light: "#f2f2f7" };
@@ -34,7 +34,7 @@ export async function synchroniserBarreStatut(theme) {
     // Barre indisponible (vieux Android, mode immersif) : sans gravité.
   }
   try {
-    await SystemBars.setTheme({ light: estClair });
+    await BarresSysteme.setTheme({ light: estClair });
   } catch {
     // Repli silencieux hors Android natif.
   }

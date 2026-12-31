@@ -251,7 +251,7 @@ function MesFilms({ listes: listesBrutes, genres = LISTE_VIDE, onDeplacer, onSup
           marginBottom: "16px", fontSize: "var(--t-sm)", color: "var(--text-3)",
         }}>
           <IconeInfo taille={17} />
-          <span>Tes listes ne sont sauvegardées que pour cette session.</span>
+          <span>Tes listes restent sur cet appareil. Connecte-toi pour les retrouver partout.</span>
         </div>
       )}
 

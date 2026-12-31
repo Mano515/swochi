@@ -1,2 +1,2 @@
 /* À garder égal à versionName dans android/app/build.gradle. */
-export const VERSION = "1.3";
+export const VERSION = "1.4";

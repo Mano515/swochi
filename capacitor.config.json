@@ -3,10 +3,13 @@
   "appName": "Swochi",
   "webDir": "build",
   "android": {
-    "adjustMarginsForEdgeToEdge": "disable",
     "backgroundColor": "#15181d"
   },
   "plugins": {
+    "SystemBars": {
+      "style": "DARK",
+      "initialViewportFitValueHint": "cover"
+    },
     "SplashScreen": {
       "launchAutoHide": false,
       "backgroundColor": "#15181d",
