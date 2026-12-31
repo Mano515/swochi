@@ -15,6 +15,8 @@ import org.json.JSONObject;
  *   coches  : [{ compte, cle, s, e, date }], épisodes cochés ici, pas encore repris par l'appli
  */
 final class DonneesWidget {
+    static final long DELAI_ANNULER = 6000;
+
     private DonneesWidget() {}
 
     private static SharedPreferences prefs(Context c) {
@@ -54,16 +56,25 @@ final class DonneesWidget {
         JSONArray coches = coches(c);
         if (estCoche(coches, cle, s, e)) return;
         try {
-            coches.put(new JSONObject().put("compte", compte).put("cle", cle).put("s", s).put("e", e).put("date", aujourdhui()));
+            coches.put(new JSONObject().put("compte", compte).put("cle", cle).put("s", s).put("e", e).put("date", aujourdhui()).put("t", System.currentTimeMillis()));
             ecrireCoches(c, coches);
         } catch (JSONException ignore) {
             // valeurs simples : n'arrive pas
         }
     }
 
+    /** Dernière coche, tant qu'on peut l'annuler depuis le widget ; sinon null. */
+    static JSONObject annulable(JSONArray coches) {
+        JSONObject d = coches.optJSONObject(coches.length() - 1);
+        return d != null && Math.abs(System.currentTimeMillis() - d.optLong("t")) < DELAI_ANNULER ? d : null;
+    }
+
     static synchronized void annulerDerniere(Context c) {
         JSONArray coches = coches(c);
-        if (coches.length() > 0) coches.remove(coches.length() - 1);
+        JSONObject d = coches.optJSONObject(coches.length() - 1);
+        // Un double appui sur la coche ne doit pas l'annuler aussitôt.
+        if (d == null || System.currentTimeMillis() - d.optLong("t") < 700) return;
+        coches.remove(coches.length() - 1);
         ecrireCoches(c, coches);
     }
 

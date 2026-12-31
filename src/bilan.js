@@ -93,6 +93,8 @@ export async function dessinerBilan(b) {
     ecrire(valeur, MARGE + 360, y, 34, { max: L - 2 * MARGE - 360 });
   });
   ecrire("swochi.vercel.app", MARGE, H - 62, 30, { couleur: "#8fb0ff" });
-  return new Promise((ok, non) => toile.toBlob(x => (x ? ok(x) : non(new Error("image vide"))), "image/png"));
+  // Pas toBlob() : dans la WebView il attend des moments libres, jusqu'à 13 s sur un S23.
+  const octets = atob(toile.toDataURL("image/jpeg", 0.92).split(",")[1]);
+  return new Blob([Uint8Array.from(octets, o => o.charCodeAt(0))], { type: "image/jpeg" });
 }
 

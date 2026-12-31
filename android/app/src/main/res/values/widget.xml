@@ -8,4 +8,6 @@
     <string name="widget_description">Tes séries à reprendre. Coche un épisode sans ouvrir Swochi.</string>
     <string name="widget_vide">Aucun épisode à voir. Ouvre Swochi pour choisir tes séries.</string>
     <string name="widget_annuler">Annuler</string>
+    <string name="widget_apercu_1">Ta série du soir</string>
+    <string name="widget_apercu_2">Celle du week-end</string>
 </resources>

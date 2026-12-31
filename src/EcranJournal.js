@@ -98,7 +98,7 @@ function Bilan({ calculer, annee }) {
     try { setImage(await dessinerBilan(calculer())); setEtat("pret"); } catch (e) { console.error("Bilan :", e); setEtat("erreur"); }
   }
   async function partager() {
-    try { await partagerFichier(`swochi-${annee}.png`, image, { menu: true }); } catch (e) { console.error("Partage du bilan :", e); setEtat("erreur"); }
+    try { await partagerFichier(`swochi-${annee}.jpg`, image, { menu: true }); } catch (e) { console.error("Partage du bilan :", e); setEtat("erreur"); }
   }
 
   if (etat !== "pret") return (
