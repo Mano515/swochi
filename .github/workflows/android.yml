@@ -16,9 +16,8 @@ jobs:
         with:
           node-version: '22'
 
-      # package-lock.json n'est pas versionné dans ce dépôt → install, pas ci.
       - name: Installer les dépendances
-        run: npm install
+        run: npm ci
 
       - name: Reconstituer le .env depuis les secrets
         run: |

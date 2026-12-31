@@ -47,10 +47,11 @@ Les lots 1 et 3 touchent les mêmes fichiers : jamais en même temps.
 
 ## Lot 0 : filet de sécurité
 
-- [ ] **SW-001 · P0 · S · Versionner `package-lock.json`** `[mesuré]`
+- [x] **SW-001 · P0 · S · Versionner `package-lock.json`** `[mesuré]`
   Il est ignoré par `.gitignore:25`. Vercel, GitHub et le PC peuvent donc installer des versions différentes.
   À faire : retirer la ligne, versionner le fichier, passer l'intégration continue à `npm ci`. Garder `legacy-peer-deps` tant que CRA est là.
   Fini quand : `npm ci` puis `npm run build` passent dans une copie neuve du dépôt.
+  Fait : retiré `package-lock.json` de `.gitignore`, versionné `package-lock.json` (`.npmrc` conserve `legacy-peer-deps=true`), passé `.github/workflows/android.yml` à `npm ci`. Exécuté `npm ci` puis `npm run build` dans une copie neuve (codes 0), ainsi que lint (0), tests unitaires (48/48) et règles Firestore (9/9). Non vérifié : exécution réelle sur GitHub Actions et Vercel (push interdit).
 
 - [ ] **SW-002 · P0 · M · Lancer les contrôles à chaque push** `[mesuré]`
   `.github/workflows/android.yml` ne fait que compiler l'APK, avec `CI: false`. Aucun test, aucun lint.
