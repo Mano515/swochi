@@ -35,6 +35,10 @@
     "start": "react-scripts start",
     "build": "react-scripts build",
     "test": "react-scripts test",
+    "lint": "eslint src --ext .js,.jsx --max-warnings=0",
+    "test:regles": "node scripts/verifier.mjs regles",
+    "emulateurs": "node scripts/verifier.mjs emulateurs",
+    "verifier": "node scripts/verifier.mjs verifier",
     "eject": "react-scripts eject"
   },
   "eslintConfig": {

@@ -58,9 +58,10 @@ Les lots 1 et 3 touchent les mêmes fichiers : jamais en même temps.
   À faire : un travail « qualité » (lint, tests unitaires, règles dans l'émulateur, build) dont dépend l'APK. Mettre npm et Gradle en cache.
   Fini quand : le fichier est valide et chaque commande qu'il lance passe en local. Attention : Manuel ne veut aucun mail « CI failed », ne rien ajouter qui en envoie.
 
-- [ ] **SW-003 · P0 · M · Scripts uniques** `[mesuré]`
+- [x] **SW-003 · P0 · M · Scripts uniques** `[mesuré]`
   Il manque `lint`, `test:regles`, `emulateurs`, `verifier`. Aujourd'hui il faut connaître les commandes par coeur.
   À faire : les ajouter à `package.json`. `npm run verifier` enchaîne lint, tests, règles et build, en parallèle quand c'est possible. Sous Windows en français, l'émulateur exige `JAVA_TOOL_OPTIONS=-Duser.language=en`.
+  Fait : ajouté `lint`, `test:regles`, `emulateurs` et `verifier` dans `package.json` via `scripts/verifier.mjs` (lance `lint` et `test:regles` en parallèle avec `JAVA_TOOL_OPTIONS=-Duser.language=en` et `firebase-tools@15.0.0`, puis `test` avec `--maxWorkers=2`, puis `build`). Vérifié en exécutant `npm run verifier` : `lint` OK (20,1 s), `test:regles` OK (34,8 s, 9/9), `test` OK (15,4 s, 48/48), `build` OK (37,4 s). Non vérifié : exécution interactive longue de `npm run emulateurs` sous Linux.
 
 - [ ] **SW-004 · P0 · L · Tests de bout en bout sur émulateurs**
   Le mode existe déjà : `REACT_APP_EMULATEURS=1` (`src/firebase.js`). Il n'y a aucun test de parcours complet.
@@ -670,4 +671,5 @@ Ce dépôt est public : décrire les corrections, pas la manière d'exploiter un
 
 ## Décisions prises pendant les travaux
 
-*(À remplir : date, ticket, choix, raison.)*
+- 2027-01-01 · SW-003 · Épingler `firebase-tools@15.0.0` dans les scripts d'émulateur : `firebase-tools@16.0.1` refuse de démarrer sous JDK 21 (exige JDK 25), alors que le poste et la CI Android utilisent JDK 21.
+- 2027-01-01 · SW-003 · Exécuter `lint` et `test:regles` en parallèle puis `test --maxWorkers=2` puis `build` dans `npm run verifier` : évite les faux timeouts Jest sous contention CPU sous Windows tout en gardant un temps total de 1 min 30 s.
