@@ -79,7 +79,7 @@ function Profil({ username, user, listes: listesBrut, genres = [], isGuest, onSe
           <p style={{ margin: 0, fontSize: "var(--t-sm)", color: "var(--text-3)", lineHeight: "1.6" }}>
             Crée un compte gratuit pour ne plus jamais perdre ta liste et comparer avec tes amis.
           </p>
-          <button onClick={onSeConnecter} style={{
+          <button onClick={() => onSeConnecter(true)} style={{
             background: "var(--accent)", color: "white", border: "none",
             borderRadius: "var(--r-pill)", padding: "13px 28px",
             fontSize: "var(--t-md)", fontWeight: "700", cursor: "pointer",

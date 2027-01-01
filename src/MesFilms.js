@@ -1,6 +1,6 @@
 import { memo, useCallback, useMemo, useState } from "react";
 import { IconeRecherche, IconeInfo, IconeCoeur, IconePlay, IconeOeil, IconeCroix, IconeCorbeille, IconeDe } from "./Icones";
-import { ANNEE_MAX, ANNEE_MIN, DUREE_MAX, PLATEFORMES, cleMedia, typeDe } from "./filtres";
+import { ANNEE_MAX, ANNEE_MIN, DUREE_MAX, PLATEFORMES, cleMedia, typeDe, simplifier } from "./filtres";
 import { formaterDuree } from "./PanneauFiltres";
 import PanneauFiltresListe, { EtatMeta } from "./PanneauFiltresListe";
 import { FILTRES_LISTE_DEFAUT, correspondListe, filtreSurMeta, nbFiltresListe, useMetaListes } from "./metaListes";
@@ -187,7 +187,7 @@ function MesFilms({ listes: listesBrutes, genres = LISTE_VIDE, onDeplacer, onSup
     const filmsFiltres = [...titresDuType]
       .reverse()
       .filter(f => nbFiltres === 0 || correspondListe(f, metasUtiles[cleMedia(f)], filtres))
-      .filter(f => (f.title || "").toLowerCase().includes(recherche.toLowerCase()));
+      .filter(f => simplifier(f.title).includes(simplifier(recherche)));
 
     return tri === "note"
       ? [...filmsFiltres].sort((a, b) => (b.vote_average || 0) - (a.vote_average || 0))
@@ -478,8 +478,8 @@ function MesFilms({ listes: listesBrutes, genres = LISTE_VIDE, onDeplacer, onSup
             onClick={() => { vibrer("leger"); setPanneauOuvert(true); }}>
             {nbFiltres > 0 ? `Filtres (${nbFiltres})` : "Filtres"}
           </button>
-          {pucesActives(filtres, genres).map(([label, suite]) => (
-            <button key={label} type="button" className="filtre-puce" aria-label={`Retirer le filtre ${label}`}
+          {pucesActives(filtres, genres).map(([label, suite], i) => (
+            <button key={`${label}-${i}`} type="button" className="filtre-puce" aria-label={`Retirer le filtre ${label}`}
               onClick={() => { vibrer("leger"); changerFiltres(suite); }}>
               {label} <IconeCroix taille={12} />
             </button>

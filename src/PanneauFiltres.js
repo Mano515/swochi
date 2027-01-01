@@ -56,7 +56,7 @@ function PanneauFiltres({ filtres, genres, mediaType = "movie", onAppliquer, onF
     const t = setTimeout(() => {
       compterResultats(brouillon, TMDB_KEY, ctrl.signal, mediaType)
         .then(n => { setTotal(n); setCompte(false); })
-        .catch(() => setCompte(false));
+        .catch(e => { if (e?.name !== "AbortError") { setTotal(null); setCompte(false); } });
     }, 350);
     return () => { clearTimeout(t); ctrl.abort(); };
   }, [brouillon, mediaType]);

@@ -22,10 +22,10 @@ export function messageErreur(e) {
   return MESSAGES.find(([motif]) => motif.test(texte))?.[1] || "La connexion a échoué. Réessaie dans un instant.";
 }
 
-function Login({ onLogin, onGuest, onFermer, asPage }) {
+function Login({ onLogin, onGuest, onFermer, asPage, inscription = false }) {
   const [email, setEmail]       = useState("");
   const [password, setPassword] = useState("");
-  const [isRegister, setIsRegister] = useState(false);
+  const [isRegister, setIsRegister] = useState(inscription);
   const [error, setError]       = useState("");
   const [oubli, setOubli]       = useState(false);
   const [envoye, setEnvoye]     = useState(false);

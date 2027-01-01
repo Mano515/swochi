@@ -3,6 +3,7 @@ import { IconeAmis, IconeBoite, IconeCadenas, IconeCoche, IconeCopier, IconeCroi
 import { cleMedia, typeDe } from "./filtres";
 import FicheFilm from "./FicheFilm";
 import { db } from "./firebase";
+import { estNatif } from "./native";
 import { lirePartage, majAmis, retirerAmi, uidDuPseudo } from "./partage";
 import {
   collection, query, where, getDocsFromServer,
@@ -52,7 +53,7 @@ function Avatar({ username, size = 36 }) {
 
 // ─── Vue principale : liste d'amis ────────────────────────────────────────────
 
-function VueAmis({ amis, erreur, demandesRecues, username, onComparer, onRetirer, onAccepter, onRefuser, onAjouter, onCopier, onPartager, copied }) {
+function VueAmis({ amis, erreur, demandesRecues, erreurDemande, username, onComparer, onRetirer, onAccepter, onRefuser, onAjouter, onCopier, onPartager, copied }) {
   const [aRetirer, setARetirer] = useState(null);
   const [etatRetrait, setEtatRetrait] = useState("");
 
@@ -96,6 +97,7 @@ function VueAmis({ amis, erreur, demandesRecues, username, onComparer, onRetirer
               </div>
             ))}
           </div>
+          {erreurDemande && <p role="alert" className="erreur-ligne">{erreurDemande}</p>}
         </section>
       )}
 
@@ -203,8 +205,9 @@ function VueAmis({ amis, erreur, demandesRecues, username, onComparer, onRetirer
                 boxShadow: copied === "partage" ? "0 4px 14px rgba(34,197,94,0.3)" : "0 4px 14px rgb(var(--accent-rvb) / 0.25)",
               }}
             >
-              {copied === "partage" ? <><IconeCoche taille={16} /> Lien copié&nbsp;!</> : <><IconePartage taille={16} /> Partager mon pseudo</>}
+              {copied === "partage" ? <><IconeCoche taille={16} /> Invitation copiée&nbsp;!</> : <><IconePartage taille={16} /> Partager mon pseudo</>}
             </button>
+            {copied === "echec" && <p role="alert" className="erreur-ligne">Copie impossible ici. Ton pseudo : @{username}</p>}
           </div>
         </section>
       )}
@@ -668,6 +671,7 @@ function Match({ user, username, listesUser, isGuest, onSeConnecter, retourEnfan
   const [amis, setAmis]                     = useState([]);
   const [demandesRecues, setDemandesRecues] = useState([]);
   const [erreurAmis, setErreurAmis]         = useState(false);
+  const [erreurDemande, setErreurDemande] = useState("");
   const [amiSelectionne, setAmiSelectionne] = useState(null);
   const [copied, setCopied]                 = useState(null); // "pseudo" | "partage" | null
   const [chargement, setChargement]         = useState(!isGuest);
@@ -719,14 +723,22 @@ function Match({ user, username, listesUser, isGuest, onSeConnecter, retourEnfan
       await updateDoc(doc(db, "friendRequests", demande.id), { status: "accepted" });
       await majAmis(user.uid);
       await chargerAmis();
-    } catch (e) { console.error(e); }
+      setErreurDemande("");
+    } catch (e) {
+      console.error("Demande acceptée :", e);
+      setErreurDemande("Impossible d'accepter pour l'instant. Réessaie.");
+    }
   }
 
   async function refuserDemande(demande) {
     try {
       await deleteDoc(doc(db, "friendRequests", demande.id));
       await chargerAmis();
-    } catch (e) { console.error(e); }
+      setErreurDemande("");
+    } catch (e) {
+      console.error("Demande refusée :", e);
+      setErreurDemande("Impossible de refuser pour l'instant. Réessaie.");
+    }
   }
 
   async function copierPseudo() {
@@ -734,19 +746,25 @@ function Match({ user, username, listesUser, isGuest, onSeConnecter, retourEnfan
       await navigator.clipboard.writeText(username);
       setCopied("pseudo");
       setTimeout(() => setCopied(null), 2500);
-    } catch { /* silencieux */ }
+    } catch { setCopied("echec"); }
   }
 
   async function partagerPseudo() {
     const texte = `Rejoins-moi sur Swochi ! Mon pseudo : @${username}`;
-    if (navigator.share) {
-      try { await navigator.share({ title: "Swochi", text: texte }); return; } catch {}
-    }
+    const annule = e => e?.name === "AbortError" || /cancel/i.test(e?.message || "");
+    try {
+      if (estNatif) { // la WebView n'a pas navigator.share
+        const { Share } = await import("@capacitor/share");
+        await Share.share({ title: "Swochi", text: texte });
+        return;
+      }
+      if (navigator.share) { await navigator.share({ title: "Swochi", text: texte }); return; }
+    } catch (e) { if (annule(e)) return; }
     try {
       await navigator.clipboard.writeText(texte);
       setCopied("partage");
       setTimeout(() => setCopied(null), 2500);
-    } catch { /* silencieux */ }
+    } catch { setCopied("echec"); }
   }
 
   if (vue === "ajouter") {
@@ -792,7 +810,7 @@ function Match({ user, username, listesUser, isGuest, onSeConnecter, retourEnfan
             <p style={{ margin: "0 0 12px", fontSize: "var(--t-sm)", color: "var(--text-3)", lineHeight: "1.5" }}>
               Crée un compte gratuit pour ajouter des amis et comparer vos listes de films.
             </p>
-            <button onClick={onSeConnecter} style={{
+            <button onClick={() => onSeConnecter(true)} style={{
               background: "var(--accent)", color: "white", border: "none",
               borderRadius: "var(--r-lg)", padding: "0 18px", minHeight: "var(--touch)",
               fontSize: "var(--t-sm)", fontWeight: "600", cursor: "pointer", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: "7px", 
@@ -830,6 +848,7 @@ function Match({ user, username, listesUser, isGuest, onSeConnecter, retourEnfan
           amis={amis}
           erreur={erreurAmis}
           demandesRecues={demandesRecues}
+          erreurDemande={erreurDemande}
           username={username}
           onComparer={ami => { setAmiSelectionne(ami); setVue("comparer"); }}
           onRetirer={async ami => { await retirerAmi(user.uid, ami.uid); await chargerAmis(); }}

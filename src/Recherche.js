@@ -143,40 +143,73 @@ export default function Recherche({ onFermer, listes, onAVoir, onEnCours, onPasI
   const [loading, setLoading]         = useState(false);
   const [hasSearched, setHasSearched] = useState(false);
   const [filmDetail, setFilmDetail]   = useState(null);
+  const [erreur, setErreur]           = useState(null);  // null | "reseau" | "service" | "suite"
+  const [suite, setSuite]             = useState(null);  // numéro de la prochaine page
+  const [essai, setEssai]             = useState(0);
+  const [essaiSuite, setEssaiSuite]   = useState(0);
+  const finRef   = useRef(null);
   const inputRef = useRef(null);
   const timer    = useRef(null);
 
   useEffect(() => { setTimeout(() => inputRef.current?.focus(), 50); }, []);
 
+  // Sans affiche : gardés, mais après les autres.
+  async function chercher(page, signal) {
+    const endpoint = filtreType === "all" ? "search/multi" : `search/${filtreType}`;
+    const r = await fetch(`https://api.themoviedb.org/3/${endpoint}?api_key=${KEY}&language=fr-FR&query=${encodeURIComponent(query.trim())}&page=${page}`, { signal });
+    if (!r.ok) throw new Error(`TMDB ${r.status}`);
+    const data = await r.json();
+    const items = (data.results ?? [])
+      .filter(x => filtreType !== "all" || x.media_type === "movie" || x.media_type === "tv")
+      .map(x => normaliserMedia(x, filtreType === "all" ? x.media_type : filtreType));
+    return {
+      items: [...items.filter(f => f.poster_path), ...items.filter(f => !f.poster_path)],
+      total: data.total_pages || 1,
+    };
+  }
+
   useEffect(() => {
     clearTimeout(timer.current);
-    if (!query.trim()) { setResultats([]); setHasSearched(false); return; }
+    setErreur(null);
+    setSuite(null);
+    if (!query.trim()) { setResultats([]); setHasSearched(false); setLoading(false); return undefined; }
     const ctrl = new AbortController();
     timer.current = setTimeout(async () => {
       setLoading(true);
       setHasSearched(true);
       try {
-        const endpoint = filtreType === "movie" ? "search/movie"
-                       : filtreType === "tv"    ? "search/tv"
-                       : "search/multi";
-        const res  = await fetch(`https://api.themoviedb.org/3/${endpoint}?api_key=${KEY}&language=fr-FR&query=${encodeURIComponent(query.trim())}&page=1`, { signal: ctrl.signal });
-        const data = await res.json();
-        const items = (data.results ?? [])
-          .filter(r => {
-            if (!r.poster_path) return false;
-            if (filtreType === "all") return r.media_type === "movie" || r.media_type === "tv";
-            return true;
-          })
-          .map(r => normaliserMedia(r, filtreType === "all" ? r.media_type : filtreType));
+        const { items, total } = await chercher(1, ctrl.signal);
         setResultats(items);
+        setSuite(total > 1 ? 2 : null);
       } catch (e) {
-        if (e?.name === "AbortError") return;
+        if (ctrl.signal.aborted) return;
         setResultats([]);
+        setErreur(navigator.onLine === false ? "reseau" : "service");
       }
       setLoading(false);
     }, 320);
     return () => { clearTimeout(timer.current); ctrl.abort(); };
-  }, [query, filtreType]);
+  }, [query, filtreType, essai]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Page suivante quand le bas de la liste approche.
+  useEffect(() => {
+    if (!suite || loading || !finRef.current || !window.IntersectionObserver) return undefined;
+    const ctrl = new AbortController();
+    const obs = new IntersectionObserver(async ([e]) => {
+      if (!e.isIntersecting) return;
+      obs.disconnect();
+      try {
+        const { items, total } = await chercher(suite, ctrl.signal);
+        setResultats(avant => {
+          const connus = new Set(avant.map(cleMedia));
+          return [...avant, ...items.filter(f => !connus.has(cleMedia(f)))];
+        });
+        setSuite(suite < total ? suite + 1 : null);
+      } catch { if (!ctrl.signal.aborted) setErreur("suite"); }
+    }, { rootMargin: "400px" });
+    obs.observe(finRef.current);
+    return () => { obs.disconnect(); ctrl.abort(); };
+  }, [suite, loading, essaiSuite]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <motion.div
@@ -295,7 +328,14 @@ export default function Recherche({ onFermer, listes, onAVoir, onEnCours, onPasI
             </div>
           )}
 
-          {!loading && hasSearched && resultats.length === 0 && (
+          {!loading && (erreur === "reseau" || erreur === "service") && (
+            <div role="alert" className="recherche-erreur">
+              <p>{erreur === "reseau" ? "Pas de connexion Internet" : "La recherche ne répond pas"}</p>
+              <button type="button" className="suivi-btn" onClick={() => setEssai(n => n + 1)}>Réessayer</button>
+            </div>
+          )}
+
+          {!loading && !erreur && hasSearched && resultats.length === 0 && (
             <div style={{ textAlign: "center", padding: "64px 32px" }}>
               <p style={{ fontSize: "var(--t-3xl)", margin: "0 0 12px" }}>🤷</p>
               <p style={{ margin: "0 0 6px", fontSize: "var(--t-md)", fontWeight: "600", color: "var(--text)" }}>Aucun résultat</p>
@@ -306,7 +346,7 @@ export default function Recherche({ onFermer, listes, onAVoir, onEnCours, onPasI
           {!loading && resultats.length > 0 && (
             <div style={{ padding: "0 16px" }}>
               <p style={{ margin: "12px 0 4px", fontSize: "var(--t-xs)", color: "var(--text-3)", fontWeight: "600", letterSpacing: "0.5px" }}>
-                {resultats.length} résultat{resultats.length > 1 ? "s" : ""}
+                {resultats.length}{suite ? " premiers résultats" : ` résultat${resultats.length > 1 ? "s" : ""}`}
               </p>
               {resultats.map(film => (
                 <LigneFilm
@@ -320,6 +360,9 @@ export default function Recherche({ onFermer, listes, onAVoir, onEnCours, onPasI
                   onOuvrirDetail={setFilmDetail}
                 />
               ))}
+              {suite && <div ref={finRef} className="recherche-erreur">
+                {erreur === "suite" && <button type="button" className="suivi-btn" onClick={() => { setErreur(null); setEssaiSuite(n => n + 1); }}>Charger la suite</button>}
+              </div>}
             </div>
           )}
         </div>

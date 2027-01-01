@@ -1364,3 +1364,7 @@ h1, h2, h3 {
 .sortie p { margin: 0; font-size: var(--t-sm); line-height: 1.6; color: var(--text-2); }
 .sortie-btn { min-height: var(--touch); padding: 10px 16px; border-radius: var(--r-pill); background: none; border: 1px solid var(--border-2); color: var(--red-txt); font: inherit; font-size: var(--t-sm); font-weight: 700; cursor: pointer; }
 .sortie-btn--plein { background: var(--accent); border-color: var(--accent); color: #fff; }
+.recherche-erreur { display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 48px 24px; text-align: center; color: var(--text); font-size: var(--t-md); font-weight: 600; }
+.recherche-erreur p { margin: 0; }
+div.recherche-erreur:empty { padding: 1px; }
+.erreur-ligne { margin: 8px 0 0; font-size: var(--t-sm); color: var(--red-txt); }

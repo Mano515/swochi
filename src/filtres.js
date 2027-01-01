@@ -230,7 +230,14 @@ export function ecrireFiltres(f, mediaType = "movie") {
 
 // ─── Requêtes TMDB ────────────────────────────────────────────────────────────
 
-function aujourdhui() { return new Date().toISOString().slice(0, 10); }
+/** Jour local : toISOString donnerait la veille entre minuit et 2 h. */
+function aujourdhui() {
+  const d = new Date(), deux = n => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${deux(d.getMonth() + 1)}-${deux(d.getDate())}`;
+}
+
+/** Texte comparable : sans accents, majuscules ni ponctuation. */
+export const simplifier = t => (t || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/&/g, "and").replace(/[^\p{L}\p{N}]+/gu, "");
 
 /** Traduit les filtres en paramètres /discover/movie ou /discover/tv. */
 export function paramsDiscover(f, page, cle, mediaType = "movie") {
@@ -285,6 +292,7 @@ export function urlDiscover(f, page, cle, mediaType = "movie") {
 export async function compterResultats(f, cle, signal, mediaType = "movie") {
   const endpoint = mediaType === "tv" ? "tv" : "movie";
   const r = await fetch(`${TMDB}/discover/${endpoint}?${paramsDiscover(f, 1, cle, endpoint)}`, { signal });
+  if (!r.ok) throw new Error(`TMDB ${r.status}`);
   const d = await r.json();
   return d.total_results ?? 0;
 }
@@ -326,8 +334,8 @@ function normaliser(d) {
 async function fiche(id, cle) {
   if (cacheFiches.has(id)) return cacheFiches.get(id);
   try {
-    const d = await fetch(`${TMDB}/movie/${id}?api_key=${cle}&language=fr-FR&append_to_response=watch/providers`).then(r => r.json());
-    if (!d || d.success === false) return null;
+    const d = await fetch(`${TMDB}/movie/${id}?api_key=${cle}&language=fr-FR&append_to_response=watch/providers`).then(r => (r.ok ? r.json() : null));
+    if (!d) return null;
     const film = normaliser(d);
     cacheFiches.set(id, film);
     return film;

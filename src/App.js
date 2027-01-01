@@ -58,8 +58,16 @@ function migrerSwipes(arr) {
   });
 }
 
-function clePage(mediaType) {
-  return mediaType === "tv" ? "swochi_page_tv" : "swochi_page";
+const clePage = mediaType => (mediaType === "tv" ? "swochi_page_tv" : "swochi_page");
+
+// Où en est Découvrir, pour ce compte et ces filtres : ailleurs, on repart de la
+// première page. Les versions d'avant notaient un simple nombre, encore accepté.
+const contextePage = (compte, filtres) => `${compte ? compte.slice(0, 6) : "invite"} ${JSON.stringify(filtres)}`;
+
+function lirePage(mediaType, compte, filtres) {
+  const v = lireStockageJson(clePage(mediaType), 1);
+  if (typeof v === "number") return v;
+  return v.pour === contextePage(compte, filtres) && v.page > 0 ? v.page : 1;
 }
 
 // Lecture sûre du localStorage : un JSON corrompu ne doit pas casser le démarrage.
@@ -144,7 +152,7 @@ function App() {
   const [menuOuvert, setMenuOuvert]       = useState(false);
   const [rechercheOuverte, setRechercheOuverte] = useState(false);
   const [filtresOuverts, setFiltresOuverts]     = useState(false);
-  const [loginModalOuvert, setLoginModalOuvert] = useState(false);
+  const [loginModalOuvert, setLoginModalOuvert] = useState(null);
   const [showOnboarding, setShowOnboarding]     = useState(false);
   const [showGuestPrompt, setShowGuestPrompt]   = useState(false);
   const [toast, setToast]                 = useState(null);
@@ -242,8 +250,8 @@ function App() {
     else handleSwipe(direction);
   }
 
-  function ouvrirConnexion() {
-    setLoginModalOuvert(true);
+  function ouvrirConnexion(inscription) {
+    setLoginModalOuvert(inscription === true ? "inscription" : "connexion");
     setMenuOuvert(false);
   }
 
@@ -295,7 +303,7 @@ function App() {
     if (menuOuvert)         { setMenuOuvert(false);       return true; }
     if (rechercheOuverte)   { setRechercheOuverte(false); return true; }
     if (filtresOuverts)     { setFiltresOuverts(false);   return true; }
-    if (loginModalOuvert)   { setLoginModalOuvert(false); return true; }
+    if (loginModalOuvert)   { setLoginModalOuvert(null); return true; }
     if (showGuestPrompt)    { setShowGuestPrompt(false);  return true; }
     if (onglet === "suivi" && vueSuivi !== "reprendre") { setVueSuivi("reprendre"); return true; }
     if (onglet !== "swipe") { setOnglet("swipe");         return true; }
@@ -378,7 +386,7 @@ function App() {
       majDejaSwiped(clesSwipesDe(locales));
       setUsername(copie.username);
       setLoadingUserData(false);
-      chargerFilms(parseInt(localStorage.getItem(clePage(mediaActif)) || "1", 10), clesSwipesDe(locales), [], filtres, grainesReco(locales, mediaActif), mediaActif);
+      chargerFilms(lirePage(mediaActif, user?.uid, filtres), clesSwipesDe(locales), [], filtres, grainesReco(locales, mediaActif), mediaActif);
       return true;
     }
     const secours = setTimeout(ouvrirCopie, navigator.onLine === false ? 0 : DELAI_COPIE_MS);
@@ -441,7 +449,7 @@ function App() {
         }
         choisirOngletDepart(listesFusionnees);
 
-        const pageRestauree = parseInt(localStorage.getItem(clePage(mediaActif)) || "1", 10);
+        const pageRestauree = lirePage(mediaActif, user?.uid, filtres);
         chargerFilms(pageRestauree, idsDejaSwiped, [], filtres, grainesReco(listesFusionnees, mediaActif), mediaActif);
         if (!localStorage.getItem("swochi_onboarded")) setShowOnboarding(true);
 
@@ -486,7 +494,7 @@ function App() {
   }
 
   function relancerCatalogue() {
-    chargerFilms(parseInt(localStorage.getItem(clePage(mediaActif)) || "1", 10), dejaSwiped, [], filtres, grainesReco(listes, mediaActif), mediaActif);
+    chargerFilms(lirePage(mediaActif, user?.uid, filtres), dejaSwiped, [], filtres, grainesReco(listes, mediaActif), mediaActif);
   }
 
   // ── Mode invité ──────────────────────────────────────────────────────────────
@@ -507,7 +515,7 @@ function App() {
     setFilms([]);
     setHistorique([]);
     swipesInvite.current = 0;
-    const pageRestauree = parseInt(localStorage.getItem(clePage(mediaActif)) || "1", 10);
+    const pageRestauree = lirePage(mediaActif, user?.uid, filtres);
     chargerFilms(pageRestauree, savedSwiped, [], filtres, grainesReco(savedListes, mediaActif), mediaActif);
     if (!localStorage.getItem("swochi_onboarded")) setShowOnboarding(true);
   }, [isGuest, loading, user]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -610,7 +618,7 @@ function App() {
       }
       setPage(pageCourante);
       setFilmsCherches(true);
-      localStorage.setItem(clePage(mediaType), String(pageCourante));
+      localStorage.setItem(clePage(mediaType), JSON.stringify({ pour: contextePage(user?.uid, f), page: pageCourante }));
     } catch (e) {
       console.error("Erreur chargement catalogue:", e);
       if (!surCopieRef.current) afficherToast("Impossible de charger le catalogue. Vérifiez votre connexion.");
@@ -872,7 +880,7 @@ function App() {
     setFilms([]);
     setHistorique([]);
     const f = nouveau === "tv" ? filtresTv : filtresMovie;
-    const p = parseInt(localStorage.getItem(clePage(nouveau)) || "1", 10);
+    const p = lirePage(nouveau, user?.uid, f);
     setPage(p);
     chargerFilms(p, dejaSwiped, [], f, grainesReco(listes, nouveau), nouveau);
   }
@@ -962,9 +970,10 @@ function App() {
       {/* ── Overlays ── */}
       {loginModalOuvert && (
         <Login
-          onLogin={() => setLoginModalOuvert(false)}
-          onGuest={() => setLoginModalOuvert(false)}
-          onFermer={() => setLoginModalOuvert(false)}
+          inscription={loginModalOuvert === "inscription"}
+          onLogin={() => setLoginModalOuvert(null)}
+          onGuest={() => setLoginModalOuvert(null)}
+          onFermer={() => setLoginModalOuvert(null)}
         />
       )}
       {rechercheOuverte && (
@@ -991,7 +1000,7 @@ function App() {
       {showOnboarding && <Onboarding connecte={Boolean(user)} onTerminer={terminerAccueil} />}
       {showGuestPrompt && (
         <PromptInvite
-          onSeConnecter={() => { setShowGuestPrompt(false); ouvrirConnexion(); }}
+          onSeConnecter={() => { setShowGuestPrompt(false); ouvrirConnexion(true); }}
           onFermer={() => setShowGuestPrompt(false)}
         />
       )}

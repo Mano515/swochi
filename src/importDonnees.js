@@ -6,7 +6,7 @@
    depuis (À voir ou Ignorés, vers Déjà vu ou En cours).
 ══════════════════════════════════════════════════ */
 
-import { cleMedia } from "./filtres";
+import { cleMedia, simplifier } from "./filtres";
 import { ajouterVus, chargerSaison, etatSerie, fusionnerExtras } from "./suiviDonnees";
 
 const TMDB_KEY = process.env.REACT_APP_TMDB_KEY;
@@ -22,7 +22,6 @@ export async function tmdb(chemin, params = "", signal) {
   }
 }
 
-const simplifier = t => (t || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/&/g, "and").replace(/[^\p{L}\p{N}]+/gu, "");
 
 /** Meilleur résultat de recherche, ou null plutôt qu'un titre au hasard. */
 export function choisirResultat(resultats, titre, annee) {
