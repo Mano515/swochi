@@ -270,10 +270,11 @@ test.describe("Parcours Swochi sur émulateurs (demo-swochi)", () => {
     await expect(page.getByText("Mode invité").first()).toBeVisible();
 
     // Le compte supprimé ne peut plus se connecter
-    await page.getByRole("button", { name: /Se connecter|Créer un compte/i }).first().click();
+    await page.getByRole("button", { name: "Découvrir" }).first().click();
+    await page.getByRole("button", { name: "Se connecter" }).first().click();
     await page.getByLabel("Adresse e-mail").fill(`bye${n}@demo.test`);
     await page.getByLabel("Mot de passe").fill("secret123");
-    await page.getByRole("button", { name: "Se connecter" }).last().click();
+    await page.getByLabel("Mot de passe").press("Enter");
     await expect(page.getByRole("alert")).toContainText(/incorrect/i);
 
     expect(appelsProd).toEqual([]);

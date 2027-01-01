@@ -4,6 +4,9 @@ import Recherche from './Recherche';
 import Login from './Login';
 import { FILTRES_DEFAUT, compterResultats, paramsDiscover, simplifier } from './filtres';
 import { placer } from './listes';
+import { regrouper } from './lectureImport';
+import { fusionnerImport, titresDeSauvegarde } from './importDonnees';
+import { regrouperPlateformes } from './FicheFilm';
 
 jest.mock('./firebase', () => ({ auth: {}, db: {} }));
 jest.mock('firebase/auth', () => ({}));
@@ -68,4 +71,39 @@ test('un titre n est que dans une liste à la fois', () => {
   const f = id => ({ id }), l = { aVoir: [f(1), f(2)], dejavu: [f(1)] };
   expect(placer(l, f(1), 'dejavu')).toEqual({ aVoir: [f(2)], dejavu: [f(1)] });
   expect(placer(l, f(1), null)).toEqual({ aVoir: [f(2)], dejavu: [] });
+});
+
+test('SW-211 : les revisionnages importés sont gardés, sans doublon au second import', () => {
+  const l = { aVoir: [], enCours: [], dejavu: [], pasInteresse: [] };
+  const film = date => ({ type: 'movie', titre: 'Alien', ids: {}, vu: true, date, note: null });
+  const serie = date => ({ type: 'tv', titre: 'Dark', ids: {}, note: null, episodes: [{ saison: 1, episode: 1, date }] });
+  const [a, d] = regrouper([film('2024-05-01'), film('2020-01-01'), serie('2023-01-01'), serie('2021-01-01'), serie('2023-01-01')]);
+  expect([a.date, a.revus, d.episodes]).toEqual(['2020-01-01', ['2024-05-01'], [{ saison: 1, episode: 1, date: '2021-01-01', revus: ['2023-01-01'] }]]);
+  const trouves = [{ ...a, film: { id: 1, title: 'Alien' } }, { ...d, film: { id: 2, title: 'Dark', mediaType: 'tv' } }];
+  const { suivi, listes } = fusionnerImport(l, {}, trouves);
+  expect(suivi['movie:1']).toMatchObject({ vuLe: '2020-01-01', revusLe: ['2024-05-01'] });
+  expect(suivi['tv:2']).toMatchObject({ vus: { 1: { 1: '2021-01-01' } }, revus: { 1: { 1: ['2023-01-01'] } } });
+  expect(fusionnerImport(listes, suivi, trouves).suivi).toEqual({});
+  // Importé avant cette correction : seule la dernière date était retenue.
+  expect(fusionnerImport(listes, { 'movie:1': { vuLe: '2024-05-01', maj: 1 } }, trouves.slice(0, 1)).suivi['movie:1']).toMatchObject({ vuLe: '2020-01-01', revusLe: ['2024-05-01'] });
+});
+
+test('SW-214 : une sauvegarde modifiée ne laisse entrer que la forme connue', () => {
+  const t = titresDeSauvegarde({
+    listes: {
+      aVoir: [{ id: 1, title: 'Alien', poster_path: 'https://pirate.test/x.png', inconnu: 'x'.repeat(9999), vote_average: 99 }, { id: '2', title: 'Texte' }, null, { id: 3 }],
+      dejavu: [{ id: 4, title: 'Dark', mediaType: 'tv', avis: 'adore' }], autre: [{ id: 5, title: 'Ailleurs' }], enCours: 'non',
+    },
+    suivi: { 'tv:4': { vus: { 1: { 1: '2024-01-01', 2: '<b>', x: '' } }, notes: { 1: { 1: 'pirate', 2: 'bof' } }, revusLe: 'non' } },
+  });
+  expect(t.map(x => x.titre)).toEqual(['Alien', 'Dark']);
+  expect(t[0].film).toEqual({ id: 1, title: 'Alien', poster_path: null, release_date: '', vote_average: 0 });
+  expect(t[1].episodes).toEqual([{ saison: 1, episode: 1, date: '2024-01-01' }, { saison: 1, episode: 2, date: '' }]);
+  expect(t[1].extras).toEqual({ notes: { 1: { 2: 'bof' } } });
+});
+
+test('SW-215 : une plateforme et son offre avec pub ne font qu une', () => {
+  const p = (provider_id, provider_name) => ({ provider_id, provider_name, logo_path: `/${provider_id}` });
+  expect(regrouperPlateformes([p(1796, 'Netflix Standard with Ads'), p(8, 'Netflix'), p(2100, 'Amazon Prime Video with Ads'), p(381, 'Canal+')]).map(x => [x.id, x.nom, x.mention]))
+    .toEqual([[8, 'Netflix', 'aussi avec pub'], [2100, 'Amazon Prime Video', 'avec pub'], [381, 'Canal+', '']]);
 });

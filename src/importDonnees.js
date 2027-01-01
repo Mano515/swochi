@@ -6,8 +6,9 @@
    depuis (À voir ou Ignorés, vers Déjà vu ou En cours).
 ══════════════════════════════════════════════════ */
 
-import { cleMedia, simplifier } from "./filtres";
-import { ajouterVus, chargerSaison, etatSerie, fusionnerExtras } from "./suiviDonnees";
+import { AVIS_OPTIONS } from "./avis";
+import { cleMedia, compacterFilm, simplifier } from "./filtres";
+import { ajouterVus, chargerSaison, etatSerie, fusionnerExtras, poser } from "./suiviDonnees";
 
 const TMDB_KEY = process.env.REACT_APP_TMDB_KEY;
 const PARALLELE = 5;
@@ -173,6 +174,22 @@ export function fusionnerImport(listes, entrees, trouves, maintenant = Date.now(
     } else if (t.type === "movie" && t.date && !e?.vuLe) {
       suivi[cle] = { ...base, vuLe: t.date };
     }
+    // Vu plusieurs fois : les dates autres que celle du premier visionnage.
+    const actuel = suivi[cle] || e || {};
+    if (t.type === "movie" && t.revus) {
+      const autres = [t.date, ...t.revus].filter(d => d !== actuel.vuLe && !actuel.revusLe?.includes(d));
+      // Un import d'avant ne retenait que le dernier visionnage : la plus ancienne date redevient la première.
+      const [vuLe, ...revusLe] = [actuel.vuLe, ...(actuel.revusLe || []), ...autres].sort();
+      if (autres.length) suivi[cle] = { ...base, ...suivi[cle], vuLe, revusLe };
+    } else if (t.type === "tv") {
+      let revus = actuel.revus;
+      for (const x of t.episodes.filter(y => y.revus)) {
+        const deja = revus?.[x.saison]?.[x.episode] || [];
+        const autres = [x.date, ...x.revus].filter(d => d !== actuel.vus?.[x.saison]?.[x.episode] && !deja.includes(d));
+        if (autres.length) revus = poser(revus, x.saison, x.episode, [...deja, ...autres].sort());
+      }
+      if (revus !== actuel.revus) suivi[cle] = { ...base, ...suivi[cle], revus };
+    }
     if (t.extras) { // avis et revisionnages d'une sauvegarde Swochi
       const avantExtras = suivi[cle] || e || {};
       const extras = fusionnerExtras(avantExtras, t.extras);
@@ -188,21 +205,60 @@ export function fusionnerImport(listes, entrees, trouves, maintenant = Date.now(
 // ─── Sauvegarde Swochi ────────────────────────────────────────────────────────
 
 export function creerSauvegarde(username, listes, entrees, perso = []) {
-  const suivi = Object.fromEntries(Object.entries(entrees).map(([cle, { attente, ...e }]) => [cle, e]));
+  const suivi = Object.fromEntries(Object.entries(entrees).map(([cle, { attente, origine, ...e }]) => [cle, e]));
   return { swochi: 1, date: new Date().toISOString(), pseudo: username, listes, suivi, listesPerso: perso.map(({ nom, titres }) => ({ nom, titres })) };
 }
 
+// Un fichier choisi peut avoir été modifié ou abîmé : on ne garde que la forme connue.
+const LISTES = ["aVoir", "enCours", "dejavu", "pasInteresse"];
+const AVIS = AVIS_OPTIONS.map(a => a.key);
+const estDate = d => typeof d === "string" && /^\d{4}-\d{2}-\d{2}$/.test(d);
+const estNumero = n => /^\d{1,5}$/.test(n);
+
+export function assainirFilm(f) {
+  if (!Number.isInteger(f?.id) || f.id <= 0 || typeof (f.title || f.name) !== "string") return null;
+  return compacterFilm({
+    id: f.id,
+    title: (f.title || f.name).slice(0, 300),
+    poster_path: typeof f.poster_path === "string" && /^\/[\w.-]{1,100}$/.test(f.poster_path) ? f.poster_path : null,
+    release_date: /^\d{4}/.test(f.release_date) ? String(f.release_date) : "",
+    vote_average: f.vote_average > 0 && f.vote_average <= 10 ? Number(f.vote_average) : 0,
+    genre_ids: Array.isArray(f.genre_ids) ? f.genre_ids.filter(Number.isInteger).slice(0, 20) : [],
+    mediaType: f.mediaType === "tv" ? "tv" : "movie",
+    avis: AVIS.includes(f.avis) ? f.avis : undefined,
+  });
+}
+
+export const assainirListesPerso = listes => (Array.isArray(listes) ? listes : [])
+  .map(l => ({ nom: String(l?.nom || ""), titres: (Array.isArray(l?.titres) ? l.titres : []).map(assainirFilm).filter(Boolean) }));
+
+/** { saison: { episode: valeur } } réduit aux numéros plausibles et aux valeurs que `garder` accepte. */
+function assainirCarte(carte, garder, cases = estNumero) {
+  let res;
+  for (const [s, eps] of Object.entries(carte || {})) for (const [e, v] of Object.entries(eps || {})) {
+    const valeur = estNumero(s) && cases(e) ? garder(v) : undefined;
+    if (valeur !== undefined) res = { ...res, [s]: { ...res?.[s], [e]: valeur } };
+  }
+  return res;
+}
+const garderDates = v => { const d = Array.isArray(v) ? v.filter(estDate).slice(0, 200) : []; return d.length ? d : undefined; };
+
 /** Une sauvegarde Swochi passe par la même fusion, sans appel à TMDB. */
 export function titresDeSauvegarde(s) {
-  const res = [], vus = new Set();
-  for (const [liste, films] of Object.entries(s.listes || {})) {
-    for (const film of Array.isArray(films) ? films : []) {
-      if (!film?.id) continue;
-      const cle = cleMedia(film), e = s.suivi?.[cle];
-      vus.add(cle);
-      const type = film.mediaType === "tv" ? "tv" : "movie";
-      const episodes = Object.entries(e?.vus || {}).flatMap(([saison, eps]) => Object.entries(eps).map(([ep, date]) => ({ saison: Number(saison), episode: Number(ep), date })));
-      res.push({ type, titre: film.title, film, liste, vu: liste === "dejavu", aVoir: liste === "aVoir", date: e?.vuLe || "", note: null, ids: {}, terminee: liste === "dejavu", ...(type === "tv" ? { episodes } : {}), extras: e && (e.notes || e.revus || e.revusLe) ? { notes: e.notes, revus: e.revus, revusLe: e.revusLe } : null });
+  const res = [];
+  for (const liste of LISTES) {
+    for (const brut of Array.isArray(s.listes?.[liste]) ? s.listes[liste] : []) {
+      const film = assainirFilm(brut);
+      if (!film) continue;
+      const e = s.suivi?.[cleMedia(film)], type = film.mediaType === "tv" ? "tv" : "movie";
+      const vus = assainirCarte(e?.vus, d => (estDate(d) ? d : ""));
+      const episodes = Object.entries(vus || {}).flatMap(([saison, eps]) => Object.entries(eps).map(([ep, date]) => ({ saison: Number(saison), episode: Number(ep), date })));
+      const extras = Object.fromEntries(Object.entries({
+        notes: assainirCarte(e?.notes, a => (AVIS.includes(a) ? a : undefined), c => c === "s" || estNumero(c)), // « s » : avis sur la saison
+        revus: assainirCarte(e?.revus, garderDates),
+        revusLe: garderDates(e?.revusLe),
+      }).filter(([, v]) => v));
+      res.push({ type, titre: film.title, film, liste, vu: liste === "dejavu", aVoir: liste === "aVoir", date: estDate(e?.vuLe) ? e.vuLe : "", note: null, ids: {}, terminee: liste === "dejavu", ...(type === "tv" ? { episodes } : {}), extras: Object.keys(extras).length ? extras : null });
     }
   }
   return res;

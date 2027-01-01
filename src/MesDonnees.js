@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { connexionParMotDePasse, supprimerCompte } from "./compte";
-import { creerSauvegarde, resoudreTitres, resumer, titresDeSauvegarde } from "./importDonnees";
+import { assainirListesPerso, creerSauvegarde, resoudreTitres, resumer, titresDeSauvegarde } from "./importDonnees";
 import { lireFichiers, ouvrirFichiers } from "./lectureImport";
 import { estNatif } from "./native";
 import { epinglerWidget } from "./widget";
@@ -58,7 +58,7 @@ function Import({ onImporter }) {
       const lus = lireFichiers(await ouvrirFichiers(fichiers));
       if (lus.sauvegarde) {
         const trouves = titresDeSauvegarde(lus.sauvegarde);
-        setEtape({ nom: "apercu", sources: lus.sources, trouves, perso: lus.sauvegarde.listesPerso, introuvables: [], echecs: [] });
+        setEtape({ nom: "apercu", sources: lus.sources, trouves, perso: assainirListesPerso(lus.sauvegarde.listesPerso), introuvables: [], echecs: [] });
         return;
       }
       if (!lus.titres.length) {

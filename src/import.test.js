@@ -105,7 +105,8 @@ test('fusion : rien n est écrasé, un titre vu quitte À voir, une série finie
 });
 
 test('sauvegarde Swochi : aller-retour complet dans un compte vide', () => {
-  const listes = { ...VIDES, dejavu: [{ id: 1, title: 'A', avis: 'aime' }], enCours: [{ id: 2, title: 'B', mediaType: 'tv' }], pasInteresse: [{ id: 3, title: 'C' }] };
+  const f = x => ({ poster_path: '/a.jpg', release_date: '2020', vote_average: 7.5, ...x }); // comme compacterFilm les range
+  const listes = { ...VIDES, dejavu: [f({ id: 1, title: 'A', avis: 'aime' })], enCours: [f({ id: 2, title: 'B', mediaType: 'tv' })], pasInteresse: [f({ id: 3, title: 'C' })] };
   const entrees = { 'movie:1': { id: 1, type: 'movie', vuLe: '2024-01-01', maj: 1, attente: true }, 'tv:2': { id: 2, type: 'tv', vus: { 1: { 1: '2024-01-02', 2: '' } }, maj: 1 } };
   const lu = lire(['swochi.json', JSON.stringify(creerSauvegarde('x', listes, entrees))]);
   const trouves = titresDeSauvegarde(lu.sauvegarde);

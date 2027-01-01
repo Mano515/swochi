@@ -168,21 +168,31 @@ export function regrouper(titres) {
   for (const t of titres) {
     const cle = cleTitre(t);
     const x = res.get(cle);
-    if (!x) { res.set(cle, { ...t, episodes: t.episodes ? [...t.episodes] : undefined }); continue; }
+    if (!x) { res.set(cle, { ...t, dates: t.date ? [t.date] : [], episodes: t.episodes ? [...t.episodes] : undefined }); continue; }
     x.ids = { ...t.ids, ...x.ids };
     x.vu = x.vu || t.vu;
     x.aVoir = x.aVoir || t.aVoir;
     x.note = x.note ?? t.note;
-    if (t.date && (!x.date || t.date > x.date)) x.date = t.date; // film revu : dernier visionnage
+    if (t.date) x.dates.push(t.date);
     if (t.episodes) x.episodes.push(...t.episodes);
   }
+  // Premier visionnage dans `date`, les suivants dans `revus`.
+  const ranger = (x, dates) => {
+    const [premiere, ...suivantes] = [...new Set(dates)].sort();
+    x.date = premiere || "";
+    if (suivantes.length) x.revus = suivantes;
+  };
   for (const x of res.values()) {
+    ranger(x, x.dates);
+    delete x.dates;
     if (!x.episodes) continue;
     const uniques = new Map();
     for (const e of x.episodes) {
-      const k = `${e.saison}:${e.episode}`, u = uniques.get(k);
-      if (!u || (e.date && (!u.date || e.date < u.date))) uniques.set(k, e);
+      const k = `${e.saison}:${e.episode}`;
+      if (!uniques.has(k)) uniques.set(k, { ...e, dates: [] });
+      if (e.date) uniques.get(k).dates.push(e.date);
     }
+    for (const e of uniques.values()) { ranger(e, e.dates); delete e.dates; }
     x.episodes = [...uniques.values()].sort((a, b) => a.saison - b.saison || a.episode - b.episode);
     if (x.episodes.length) x.aVoir = false;
   }

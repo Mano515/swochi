@@ -66,6 +66,25 @@ function detailsDeRepli(film, synopsis) {
   };
 }
 
+const AVEC_PUB = /\s+(?:standard\s+|basic\s+)?with ads$/i;
+
+/** « Netflix » et « Netflix Standard with Ads » : une seule plateforme, offre avec pub en mention. */
+export function regrouperPlateformes(offres = []) {
+  const parNom = new Map();
+  for (const p of offres) {
+    if (!p?.provider_id) continue;
+    const pub = AVEC_PUB.test(p.provider_name), nom = p.provider_name.replace(AVEC_PUB, "");
+    const x = parNom.get(nom);
+    if (!x) parNom.set(nom, { id: p.provider_id, nom, logo: p.logo_path, pub, sansPub: !pub });
+    else {
+      if (!pub && !x.sansPub) Object.assign(x, { id: p.provider_id, logo: p.logo_path });
+      x.pub = x.pub || pub;
+      x.sansPub = x.sansPub || !pub;
+    }
+  }
+  return [...parNom.values()].map(({ sansPub, pub, ...p }) => ({ ...p, mention: !pub ? "" : sansPub ? "aussi avec pub" : "avec pub" }));
+}
+
 async function telechargerDetails(film) {
   const mediaType = typeDe(film);
   const res = await fetch(
@@ -99,14 +118,7 @@ async function telechargerDetails(film) {
   }
 
   const fr = d["watch/providers"]?.results?.FR || {};
-  const vus = new Set();
-  const plateformes = (fr.flatrate || [])
-    .filter(p => {
-      if (!p?.provider_id || vus.has(p.provider_id)) return false;
-      vus.add(p.provider_id);
-      return true;
-    })
-    .map(p => ({ id: p.provider_id, nom: p.provider_name, logo: p.logo_path }));
+  const plateformes = regrouperPlateformes(fr.flatrate);
 
   const aLocationOuAchat = Boolean((fr.rent && fr.rent.length) || (fr.buy && fr.buy.length));
 
@@ -709,7 +721,7 @@ function FicheFilm({
                             style={{ width: "22px", height: "22px", borderRadius: "6px", objectFit: "cover", display: "block" }}
                           />
                         )}
-                        {pf.nom}
+                        {pf.nom}{pf.mention && ` (${pf.mention})`}
                       </span>
                     ))}
                   </div>
