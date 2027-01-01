@@ -7,7 +7,7 @@ import Suivi from './EcranSuivi';
 
 jest.mock('./firebase', () => ({ auth: {}, db: {} }));
 jest.mock('firebase/firestore', () => ({
-  collection: () => ({}), doc: () => ({}), onSnapshot: () => () => {}, setDoc: () => Promise.resolve(),
+  collection: () => ({}), doc: () => ({}), onSnapshot: () => () => {}, runTransaction: () => Promise.resolve({}),
 }));
 
 const AUJ = '2026-12-30';
@@ -56,8 +56,10 @@ test('estDiffuse se rabat sur le dernier épisode diffusé quand la date manque'
 
 test('synchro : la version la plus récente gagne, le suivi invité s ajoute au compte', () => {
   const local = { 'tv:1': { maj: 5, vus: { 1: { 1: '' } }, attente: true } };
-  expect(fusionnerDistant(local, { 'tv:1': { maj: 4 } })).toBe(local);
-  expect(fusionnerDistant(local, { 'tv:1': { maj: 6 } })['tv:1'].maj).toBe(6);
+  const envoye = { 'tv:1': { maj: 5, vus: { 1: { 1: '' } } } };
+  expect(fusionnerDistant(envoye, { 'tv:1': { maj: 4 } })).toBe(envoye);
+  expect(fusionnerDistant(envoye, { 'tv:1': { maj: 6 } })['tv:1'].maj).toBe(6);
+  expect(fusionnerDistant(local, { 'tv:1': { maj: 6, vus: { 1: { 2: '' } } } })['tv:1']).toMatchObject({ maj: 7, attente: true, vus: { 1: { 1: '', 2: '' } } });
   const f = fusionnerInvite({ 'tv:1': { type: 'tv', maj: 5, vus: { 1: { 1: '2025-01-01' } } } },
     { 'tv:1': { type: 'tv', maj: 9, vus: { 1: { 1: '', 2: '' } } } });
   expect(f['tv:1']).toMatchObject({ vus: { 1: { 1: '2025-01-01', 2: '' } }, attente: true });
