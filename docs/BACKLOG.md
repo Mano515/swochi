@@ -53,10 +53,11 @@ Les lots 1 et 3 touchent les mêmes fichiers : jamais en même temps.
   Fini quand : `npm ci` puis `npm run build` passent dans une copie neuve du dépôt.
   Fait : retiré `package-lock.json` de `.gitignore`, versionné `package-lock.json` (`.npmrc` conserve `legacy-peer-deps=true`), passé `.github/workflows/android.yml` à `npm ci`. Exécuté `npm ci` puis `npm run build` dans une copie neuve (codes 0), ainsi que lint (0), tests unitaires (48/48) et règles Firestore (9/9). Non vérifié : exécution réelle sur GitHub Actions et Vercel (push interdit).
 
-- [ ] **SW-002 · P0 · M · Lancer les contrôles à chaque push** `[mesuré]`
+- [x] **SW-002 · P0 · M · Lancer les contrôles à chaque push** `[mesuré]`
   `.github/workflows/android.yml` ne fait que compiler l'APK, avec `CI: false`. Aucun test, aucun lint.
   À faire : un travail « qualité » (lint, tests unitaires, règles dans l'émulateur, build) dont dépend l'APK. Mettre npm et Gradle en cache.
   Fini quand : le fichier est valide et chaque commande qu'il lance passe en local. Attention : Manuel ne veut aucun mail « CI failed », ne rien ajouter qui en envoie.
+  Fait : ajouté le travail `qualite` (`npm ci`, `npm run lint`, `npm test -- --watchAll=false --maxWorkers=2`, `npm run test:regles`, `npm run build` avec `CI: true`) dans `.github/workflows/android.yml`, relié `build` via `needs: qualite`, activé le cache npm (`actions/setup-node` `cache: 'npm'`) et Gradle (`actions/cache@v4`), retiré `CI: false`, sans aucun envoi d'e-mail. Vérifié : syntaxe YAML valide (PyYAML), toutes les commandes de `qualite` exécutées localement (lint OK, 48/48 tests OK, 9/9 règles OK, build OK, `npm ci` OK). Non vérifié : exécution réelle sur GitHub Actions (push interdit).
 
 - [x] **SW-003 · P0 · M · Scripts uniques** `[mesuré]`
   Il manque `lint`, `test:regles`, `emulateurs`, `verifier`. Aujourd'hui il faut connaître les commandes par coeur.

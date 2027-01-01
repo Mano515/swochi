@@ -1,13 +1,16 @@
-name: Android APK
+name: Qualite et Android APK
 
-# Produit un APK installable à chaque push sur main, et à la demande.
+# Vérifie le code puis produit un APK installable à chaque push sur main, et à la demande.
 on:
   push:
+    branches: [main]
+  pull_request:
     branches: [main]
   workflow_dispatch:
 
 jobs:
-  build:
+  qualite:
+    name: Qualite (lint, tests, regles, build)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -15,8 +18,46 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: '22'
+          cache: 'npm'
 
-      - name: Installer les dépendances
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Installer les dependances
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Tests unitaires
+        run: npm test -- --watchAll=false --maxWorkers=2
+        env:
+          CI: true
+
+      - name: Tests des regles Firestore (emulateur)
+        run: npm run test:regles
+
+      - name: Build web
+        run: npm run build
+        env:
+          CI: true
+
+  build:
+    name: APK Android (debug)
+    needs: qualite
+    if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Installer les dependances
         run: npm ci
 
       - name: Reconstituer le .env depuis les secrets
@@ -35,7 +76,7 @@ jobs:
       - name: Build web
         run: npm run build
         env:
-          CI: false   # les warnings ESLint ne doivent pas casser le build
+          CI: true
 
       # Passage par l'environnement plutôt que par `echo '...'` : une apostrophe
       # dans le JSON casserait la ligne de commande, et le contenu n'apparaît
@@ -51,6 +92,16 @@ jobs:
           java-version: '21'
 
       - uses: android-actions/setup-android@v4
+
+      - name: Cache Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('android/**/*.gradle*', 'android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
 
       - name: Synchroniser Capacitor
         run: npx cap sync android
