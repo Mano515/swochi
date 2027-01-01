@@ -64,10 +64,11 @@ Les lots 1 et 3 touchent les mêmes fichiers : jamais en même temps.
   À faire : les ajouter à `package.json`. `npm run verifier` enchaîne lint, tests, règles et build, en parallèle quand c'est possible. Sous Windows en français, l'émulateur exige `JAVA_TOOL_OPTIONS=-Duser.language=en`.
   Fait : ajouté `lint`, `test:regles`, `emulateurs` et `verifier` dans `package.json` via `scripts/verifier.mjs` (lance `lint` et `test:regles` en parallèle avec `JAVA_TOOL_OPTIONS=-Duser.language=en` et `firebase-tools@15.0.0`, puis `test` avec `--maxWorkers=2`, puis `build`). Vérifié en exécutant `npm run verifier` : `lint` OK (20,1 s), `test:regles` OK (34,8 s, 9/9), `test` OK (15,4 s, 48/48), `build` OK (37,4 s). Non vérifié : exécution interactive longue de `npm run emulateurs` sous Linux.
 
-- [ ] **SW-004 · P0 · L · Tests de bout en bout sur émulateurs**
+- [x] **SW-004 · P0 · L · Tests de bout en bout sur émulateurs**
   Le mode existe déjà : `REACT_APP_EMULATEURS=1` (`src/firebase.js`). Il n'y a aucun test de parcours complet.
   À faire : Playwright, projet fictif `demo-swochi`, TMDB remplacé par des réponses enregistrées. Parcours : invité puis création de compte avec reprise des listes ; swipe et annulation ; cocher un épisode ; recherche et ajout ; filtre dans Mes listes ; ami, demande et titres communs ; import puis export ; hors ligne puis retour ; suppression du compte.
   Fini quand : la suite passe trois fois de suite, sans jamais appeler la production (faire échouer tout appel vers `firestore.googleapis.com`).
+  Fait : parcours de Gemini terminés : 8 parcours, plus 3 du lot 1 (`e2e/`), comptes propres à chaque essai, trois de front. Tout hôte non simulé est refusé et fait échouer le test. Les 8 parcours d'origine ont passé trois fois de suite. Non ajouté à l'intégration continue.
 
 - [ ] **SW-005 · P1 · M · Jeu de données fictif**
   À faire : un script qui remplit l'émulateur avec un compte vide, un compte moyen (200 titres) et un gros compte (6 000 titres, 80 séries en cours). Il doit refuser de démarrer si les variables d'émulateur sont absentes.
@@ -78,9 +79,11 @@ Les lots 1 et 3 touchent les mêmes fichiers : jamais en même temps.
 
 - [ ] **SW-007 · P2 · S · Mettre le README à jour** `[mesuré]`
   Il décrit encore un « Tinder pour les films », Capacitor 7 et l'API 35, et affirme que les clés ne sont « jamais exposées », alors que la clé TMDB est dans le JavaScript livré. Captures périmées. Trois listes au lieu de quatre.
+  Commencé : texte à jour. Reste : refaire les captures.
 
-- [ ] **SW-008 · P2 · S · Documenter l'architecture**
+- [x] **SW-008 · P2 · S · Documenter l'architecture**
   Un `docs/ARCHITECTURE.md` d'une page : collections Firestore, clés de stockage local, flux de synchronisation, pont avec le widget. Le tenir à jour à chaque lot.
+  Fait : `docs/ARCHITECTURE.md`.
 
 ---
 
@@ -94,8 +97,9 @@ Toutes les listes vivent dans un seul champ, `users/{uid}.listes`. Il est lu une
 2. chaque swipe renvoie toute la bibliothèque ;
 3. vers 5 000 titres, le document dépasse la limite de Firestore et plus aucune sauvegarde ne passe.
 
-- [ ] **SW-101 · P0 · M · Prouver la perte entre deux appareils** `[code]`
+- [x] **SW-101 · P0 · M · Prouver la perte entre deux appareils** `[code]`
   Écrire d'abord le test qui échoue : deux clients sur l'émulateur, même compte. A ajoute un titre, B, ouvert avant, en ajoute un autre. Attendu : les deux titres restent.
+  Fait : `e2e/deux-appareils.spec.mjs`, perte reproduite avant correction (le second appareil effaçait le titre du premier).
 
 - [ ] **SW-102 · P0 · XL · Un document par titre**
   Cible : `users/{uid}/titres/{type_id}` avec les champs de `compacterFilm`, plus `liste`, `ajoute`, `maj`, `majServeur` (`serverTimestamp`) et `supprime`.
@@ -113,35 +117,43 @@ Toutes les listes vivent dans un seul champ, `users/{uid}.listes`. Il est lu une
   Tests : compte vide, 1 825 titres, 6 000 titres, coupure au milieu, relance, deux appareils qui migrent ensemble, ancienne et nouvelle versions en alternance.
   **Manuel** : la mise en service. Aucune exécution sur la vraie base.
 
-- [ ] **SW-104 · P0 · M · Repli immédiat si le lot 1 tarde**
+- [x] **SW-104 · P0 · M · Repli immédiat si le lot 1 tarde**
   Avant SW-102, remplacer l'écriture aveugle par une transaction qui relit `listes`, rejoue `differences` avec `rejouer` (déjà dans `partage.js`), puis écrit. Ajouter une écoute du document. Livrable seul et vite : supprime la perte, pas la limite de taille.
+  Fait : `src/listesSynchro.js` : transaction qui relit `listes`, rejoue les gestes de l'appareil, puis écoute du document. SW-101 passe. La 1.4 installée réécrit toujours tout : la perte reste possible depuis elle.
 
-- [ ] **SW-105 · P0 · M · La déconnexion laisse des données sur l'appareil** `[code]`
+- [x] **SW-105 · P0 · M · La déconnexion laisse des données sur l'appareil** `[code]`
   `effacerCopies` (`src/partage.js:85`) ne supprime que `swochi_compte_*`. Le suivi, les listes perso et la file d'attente de ce compte restent, contrairement au commentaire du code et à la politique de confidentialité. Vider aussi le widget.
   À faire : s'il reste des modifications non envoyées, tenter l'envoi, puis demander « Rester connecté » ou « Me déconnecter et les perdre ». Ensuite tout effacer.
   Fini quand : après déconnexion, aucune clé locale ne contient l'identifiant du compte, et aucune modification n'est perdue sans avertissement.
+  Fait : envoi tenté, avertissement, puis effacement (`effacerCopies`) et widget vidé. Parcours complet vérifié dans le navigateur ; widget non vérifié sur téléphone. La clé `swochi_page` garde dans sa valeur les six premiers caractères de l'identifiant.
 
-- [ ] **SW-106 · P0 · M · Sauvegarde bloquée hors ligne** `[code]`
+- [x] **SW-106 · P0 · M · Sauvegarde bloquée hors ligne** `[code]`
   `saveEnCoursRef` (`App.js`, `saveListes`) reste vrai tant que `commit()` attend le réseau, y compris après un changement de compte. À rattacher à l'identifiant du compte et à libérer.
+  Fait : l'envoi appartient au compte ouvert, s'arrête avec lui, et est abandonné puis refait après 45 s sans réponse. Testé.
 
-- [ ] **SW-107 · P1 · M · Reprise automatique après un échec** `[code]`
+- [x] **SW-107 · P1 · M · Reprise automatique après un échec** `[code]`
   Après une erreur, l'envoi n'est retenté qu'au prochain changement ou au prochain lancement. Reprendre au retour du réseau et au retour au premier plan, avec des délais croissants.
+  Fait : `src/reprise.js`, commun aux listes, au suivi et aux listes perso. Testé, et vérifié de bout en bout pour les listes.
 
-- [ ] **SW-108 · P1 · L · Conflits à l'intérieur d'une série** `[code]`
+- [x] **SW-108 · P1 · L · Conflits à l'intérieur d'une série** `[code]`
   La version la plus récente remplace tout le document. Deux appareils hors ligne qui cochent chacun un épisode différent : un seul reste. Fusionner par épisode, avec une trace des épisodes décochés.
+  Fait : `reunir` dans `src/synchro.js`, fusion par épisode à partir de la version d'origine, décochages compris. Reproduit et vérifié par `src/synchro.test.js` (faux serveur partagé), pas sur deux vrais appareils.
 
-- [ ] **SW-109 · P1 · M · Ne plus dépendre de l'horloge du téléphone** `[code]`
+- [x] **SW-109 · P1 · M · Ne plus dépendre de l'horloge du téléphone** `[code]`
   `maj: Date.now()` décide du gagnant : un téléphone en avance gagne toujours. S'appuyer sur l'heure du serveur pour l'ordre, sur l'heure locale seulement en attendant l'envoi.
+  Fait : l'ordre des envois au serveur décide, `maj` ne fait qu'avancer. Reste dépendant de l'horloge : un écrit de la 1.4.
 
-- [ ] **SW-110 · P1 · M · Suppressions distantes ignorées** `[code]`
+- [x] **SW-110 · P1 · M · Suppressions distantes ignorées** `[code]`
   Une liste perso ou une entrée supprimée côté serveur reste dans la copie locale. Traiter les marques de suppression pour les trois collections.
+  Fait : une entrée effacée du compte part de la copie locale, sauf gestes en attente. Testé.
 
 - [ ] **SW-111 · P1 · L · Quitter `localStorage`** `[code]`
   Environ 5 Mo, lecture bloquante, et les échecs d'écriture sont avalés sans rien dire (`synchro.js:37`, `partage.js:80`). Passer à IndexedDB derrière une petite interface unique (`lire`, `ecrire`, `effacerCompte`), avec reprise de l'existant.
   Fini quand : 6 000 titres et 80 séries tiennent, et un échec d'écriture est signalé.
 
-- [ ] **SW-112 · P1 · S · État de synchronisation visible**
+- [x] **SW-112 · P1 · S · État de synchronisation visible**
   Une ligne dans Profil : « Tout est enregistré », « 3 changements en attente », « Hors ligne ». Avec « Réessayer ». Aucun bandeau permanent.
+  Fait : ligne sous l'adresse dans Profil, avec « Réessayer ».
 
 - [ ] **SW-113 · P1 · S · Que devient le suivi d'un titre retiré ?** `[code]`
   Retirer un titre des listes laisse ses épisodes en base, mais le journal les masque (`journalDonnees.js`, « titre retiré des listes »). Par défaut : garder l'historique et le montrer dans le journal ; proposer « Effacer aussi mon historique » au moment du retrait.
@@ -162,38 +174,49 @@ Toutes les listes vivent dans un seul champ, `users/{uid}.listes`. Il est lu une
 
 ## Lot 2 : bugs
 
-- [ ] **SW-201 · P1 · S · « Recharger » puis « Annuler » vide l'écran** `[code]`
+- [x] **SW-201 · P1 · S · « Recharger » puis « Annuler » vide l'écran** `[code]`
   `onRelancer` (`App.js:1254`) remet l'index à 0 sans vider `historique`. « Annuler » passe alors à -1. Vider l'historique et borner l'index.
+  Fait : historique vidé au rechargement ; « Annuler » retrouve la position du titre au lieu de reculer d'un cran.
 
-- [ ] **SW-202 · P1 · M · « Annuler » après un déplacement** `[code]`
+- [x] **SW-202 · P1 · M · « Annuler » après un déplacement** `[code]`
   `handleRetour` ne cherche le titre que dans sa liste d'origine. Déplacé entre-temps, il reste classé tout en revenant dans la pile. Annuler selon l'état réel.
+  Fait : un titre déplacé ou retiré depuis son swipe n'est plus annulable par ce bouton. Parcours vérifié.
 
-- [ ] **SW-203 · P1 · S · Panne réseau affichée comme « Aucun résultat »** `[code]`
+- [x] **SW-203 · P1 · S · Panne réseau affichée comme « Aucun résultat »** `[code]`
   `Recherche.js` met la liste à vide dans le `catch` et ne lit pas `r.ok`. Distinguer hors ligne, erreur et vraie absence, avec « Réessayer ».
+  Fait : erreur ou absence de réseau distinguées d'« Aucun résultat », avec « Réessayer ». Testé.
 
-- [ ] **SW-204 · P1 · S · Réponses en erreur traitées comme valides** `[code]`
+- [x] **SW-204 · P1 · S · Réponses en erreur traitées comme valides** `[code]`
   `compterResultats` et `fiche()` dans `filtres.js` ne regardent pas `r.ok`. Réglé par SW-302, à couvrir par un test.
+  Fait : `r.ok` contrôlé dans `compterResultats` et `fiche()`, le compteur n'affiche plus l'ancien total. Testé.
 
-- [ ] **SW-205 · P1 · S · Position du catalogue partagée** `[code]`
+- [x] **SW-205 · P1 · S · Position du catalogue partagée** `[code]`
   `swochi_page` et `swochi_page_tv` valent pour tout l'appareil. Un nouveau compte ou un autre tri commence à la page du précédent et rate les premiers titres. Ranger par compte, type et filtres.
+  Fait : position rangée avec le compte et les filtres ; l'ancien nombre seul est encore accepté une fois. Non couvert par un test.
 
-- [ ] **SW-206 · P1 · S · « Créer un compte » ouvre « Se connecter »** `[code]`
+- [x] **SW-206 · P1 · S · « Créer un compte » ouvre « Se connecter »** `[code]`
   Le bouton du profil invité ouvre `Login`, qui démarre toujours en mode connexion. Passer le mode voulu.
+  Fait : le profil invité, Amis et l'invitation après dix swipes ouvrent la création. Testé.
 
-- [ ] **SW-207 · P2 · S · « Aujourd'hui » en heure universelle** `[code]`
+- [x] **SW-207 · P2 · S · « Aujourd'hui » en heure universelle** `[code]`
   `aujourdhui()` de `filtres.js` utilise `toISOString`. Entre minuit et 2 h, c'est la veille. Employer `jourLocal`.
+  Fait : jour local. Testé.
 
-- [ ] **SW-208 · P1 · S · Recherche dans Mes listes sensible aux accents** `[code]`
+- [x] **SW-208 · P1 · S · Recherche dans Mes listes sensible aux accents** `[code]`
   « amelie » ne trouve pas « Amélie ». Réutiliser `simplifier` d'`importDonnees.js`, chercher aussi dans le titre original si disponible.
+  Fait : accents, majuscules et ponctuation ignorés. Le titre original n'est pas en base : non cherché.
 
-- [ ] **SW-209 · P2 · S · Titres sans affiche introuvables** `[code]`
+- [x] **SW-209 · P2 · S · Titres sans affiche introuvables** `[code]`
   `Recherche.js` écarte tout résultat sans affiche. Les montrer après les autres avec une affiche de remplacement.
+  Fait : montrés après les autres de la même page. Testé.
 
-- [ ] **SW-210 · P2 · S · Recherche limitée à 20 résultats** `[code]`
+- [x] **SW-210 · P2 · S · Recherche limitée à 20 résultats** `[code]`
   Seule la page 1 est demandée. Charger la suite au défilement.
+  Fait : page suivante à l'approche du bas de la liste. Testé avec un navigateur simulé.
 
-- [ ] **SW-211 · P1 · M · L'import perd les revisionnages** `[code]`
+- [x] **SW-211 · P1 · M · L'import perd les revisionnages** `[code]`
   `regrouper` (`lectureImport.js`) garde une seule date par épisode et la dernière pour un film revu. Le modèle sait stocker `revus` et `revusLe` : les remplir.
+  Fait : premier visionnage puis revisionnages, films et épisodes ; un second import n'ajoute rien. Testé.
 
 - [ ] **SW-212 · P1 · M · Import d'un gros historique** `[code]`
   Un seul passage en mémoire : fermer l'application fait tout recommencer. Reprendre où l'on en était, montrer le temps restant seulement s'il est mesuré, décompresser hors du fil principal.
@@ -201,26 +224,31 @@ Toutes les listes vivent dans un seul champ, `users/{uid}.listes`. Il est lu une
 - [ ] **SW-213 · P2 · M · Titres introuvables à l'import**
   Aujourd'hui une simple liste. Proposer de chercher et d'associer chaque titre à la main.
 
-- [ ] **SW-214 · P2 · S · Contrôler une sauvegarde avant import** `[code]`
+- [x] **SW-214 · P2 · S · Contrôler une sauvegarde avant import** `[code]`
   Les titres d'un fichier `swochi` entrent dans le compte tels quels. Vérifier types, tailles et champs connus, passer par `compacterFilm`.
+  Fait : titres, numéros, dates et avis contrôlés avant la fusion. Testé.
 
-- [ ] **SW-215 · P2 · S · Même plateforme affichée deux fois** `[mesuré]`
+- [x] **SW-215 · P2 · S · Même plateforme affichée deux fois** `[mesuré]`
   La fiche de Breaking Bad montre « Netflix » et « Netflix Standard with Ads ». Regrouper les variantes, avec la mention « aussi avec pub ».
+  Fait : une seule pastille, avec « aussi avec pub » ou « avec pub ». Testé sur des noms d'offres simulés.
 
-- [ ] **SW-216 · P2 · S · Échecs silencieux côté amis** `[code]`
+- [x] **SW-216 · P2 · S · Échecs silencieux côté amis** `[code]`
   Accepter ou refuser une demande échoue sans message (`console.error` seulement). Afficher l'erreur et garder la demande.
+  Fait : message sous la demande, qui reste affichée. Non couvert par un test.
 
 - [ ] **SW-217 · P2 · S · Fiche ouverte depuis le journal ou le calendrier** `[code]`
   Elle n'a pas les actions « Ranger dans », contrairement à celle de Mes listes. Mêmes actions partout.
 
-- [ ] **SW-218 · P2 · S · Presse-papiers muet** `[code]`
+- [x] **SW-218 · P2 · S · Presse-papiers muet** `[code]`
   « Partager mon pseudo » ne confirme pas la copie quand le menu de partage manque. Dans l'APK, employer le plugin Share déjà installé.
+  Fait : plugin Share dans l'APK, message si la copie échoue. Non vérifié sur téléphone.
 
 - [ ] **SW-219 · P1 · M · Annuler le passage automatique dans Déjà vu ou En cours**
   Passer en revue tous les déplacements automatiques (épisode coché, import, widget) : chacun doit être annoncé et annulable.
 
-- [ ] **SW-220 · P2 · S · Clé dupliquée dans les filtres actifs** `[à vérifier]`
+- [x] **SW-220 · P2 · S · Clé dupliquée dans les filtres actifs** `[à vérifier]`
   `pucesActives` prend le libellé comme clé : deux genres inconnus s'appellent tous deux « Genre ».
+  Fait : clés rendues uniques.
 
 - [ ] **SW-221 · P2 · S · Minuit** `[à vérifier]`
   Application laissée ouverte : « Aujourd'hui », « Demain » et « à regarder » se mettent-ils à jour au retour au premier plan ? Le widget, lui, se rafraîchit toutes les 6 h.
@@ -674,3 +702,7 @@ Ce dépôt est public : décrire les corrections, pas la manière d'exploiter un
 
 - 2027-01-01 · SW-003 · Épingler `firebase-tools@15.0.0` dans les scripts d'émulateur : `firebase-tools@16.0.1` refuse de démarrer sous JDK 21 (exige JDK 25), alors que le poste et la CI Android utilisent JDK 21.
 - 2027-01-01 · SW-003 · Exécuter `lint` et `test:regles` en parallèle puis `test --maxWorkers=2` puis `build` dans `npm run verifier` : évite les faux timeouts Jest sous contention CPU sous Windows tout en gardant un temps total de 1 min 30 s.
+- 2027-01-01 · SW-104 · Lot 1 livré d'abord par le repli : il supprime la perte sans changer le format, donc reste compatible avec la 1.4. SW-102 et SW-103 (un document par titre, migration) restent à faire pour la limite de taille.
+- 2027-01-01 · SW-104, 105, 106, 107, 112, 201, 202 · Un seul commit : même logique d'`App.js`. Même choix pour les bugs rapides du lot 2.
+- 2027-01-01 · SW-108 · Conflit sur le même épisode ou le même champ : le geste envoyé en dernier l'emporte, comme pour les listes.
+- 2027-01-01 · SW-202 · « Annuler » laisse en place un titre rangé ailleurs entre-temps : c'est un choix plus récent.

@@ -5,11 +5,7 @@
 </p>
 
 <p align="center">
-  <strong>Swochi</strong> est une application de swipe de films — pensée pour ne plus jamais passer 20 minutes à chercher quoi regarder avec ses amis.
-</p>
-
-<p align="center">
-  Swipez des films, construisez vos listes, trouvez ce que vous avez en commun.
+  <strong>Swochi</strong> sert à suivre ses séries et ses films, à en découvrir, et à trouver quoi regarder avec ses amis.
 </p>
 
 <p align="center">
@@ -20,59 +16,32 @@
 
 ## Aperçu
 
-Swochi fonctionne comme un Tinder pour les films. Vous swipez les affiches une par une, vous les ajoutez à vos listes, et vous comparez ensuite avec vos amis pour trouver un film à regarder ensemble.
+Cochez les épisodes vus, reprenez au bon endroit, retrouvez les prochaines sorties. Pour la suite, swipez les affiches ou cherchez un titre, puis comparez vos listes avec celles de vos amis.
 
 ### Desktop
 
 <p align="center">
-  <img src="public/screenshots/swipe-desktop.png" alt="Swipe — desktop" width="49%" />
-  <img src="public/screenshots/mes-films-desktop.png" alt="Mes films — desktop" width="49%" />
+  <img src="public/screenshots/swipe-desktop.png" alt="Swipe : desktop" width="49%" />
+  <img src="public/screenshots/mes-films-desktop.png" alt="Mes films : desktop" width="49%" />
 </p>
 
 ### Mobile
 
 <p align="center">
-  <img src="public/screenshots/swipe-mobile.png" alt="Swipe — mobile" width="23%" />
-  <img src="public/screenshots/mes-films-mobile.png" alt="Mes films — mobile" width="23%" />
+  <img src="public/screenshots/swipe-mobile.png" alt="Swipe : mobile" width="23%" />
+  <img src="public/screenshots/mes-films-mobile.png" alt="Mes films : mobile" width="23%" />
 </p>
 
 ---
 
 ## Fonctionnalités
 
-### 🎴 Swipe de films
-- Faites glisser l'affiche vers la **droite** pour mettre un film dans "À voir"
-- Vers la **gauche** pour le passer (Ignoré)
-- Vers le **haut** si vous l'avez déjà vu
-- Utilisez les boutons ✕ / 👁 / ♥ si vous préférez cliquer
-- Bouton ↩ pour annuler le dernier swipe
-
-### 🔍 Détails du film
-- Appuyez sur la partie basse de l'affiche pour voir le synopsis, le genre, la durée, la note, le réalisateur et les acteurs principaux
-
-### 🎭 Filtres par genre
-- Filtrez les films par genre (Action, Comédie, Horreur…) via la barre de catégories ou la sidebar desktop
-- Les genres non sélectionnés restent accessibles en scrollant
-
-### 🔎 Recherche
-- Recherchez n'importe quel film par titre et ajoutez-le directement à une de vos listes
-- Accessible depuis la barre de recherche (mobile) ou le bouton dans la sidebar (desktop)
-
-### 📂 Mes Films
-- Retrouvez tous vos films classés en trois listes : **À voir**, **Déjà vu**, **Ignorés**
-- Affiches en grille — tapez sur une affiche pour voir les détails et changer le film de liste
-- Recherchez un film par titre dans vos listes
-
-### 🤝 Match
-- Entrez le pseudo d'un ami pour voir les films que vous avez tous les deux mis en "À voir"
-- Tirez un film au sort parmi vos matchs avec le bouton 🎲
-- Partagez votre pseudo à vos amis via le bouton **Partager**
-
-### 👤 Profil
-- Consultez vos statistiques : nombre de films swipés, à voir, déjà vus, ignorés
-
-### 🌙 Thème
-- Bascule entre mode sombre et mode clair depuis le menu mobile ou la sidebar desktop
+- **Suivi** : épisodes à cocher, reprise au bon épisode, calendrier des sorties, journal et statistiques. Sur Android, un widget coche depuis l'écran d'accueil et des rappels sont possibles (désactivés au départ).
+- **Découvrir** : films et séries à swiper. À droite « À voir », à gauche « Ignoré », vers le haut « Déjà vu ». Filtres par genre, plateforme, année, durée, note, pays et prix.
+- **Mes listes** : À voir, En cours, Déjà vu, Ignorés, plus des listes personnelles. Filtres par plateforme, réalisateur, genre, durée, tirage au sort.
+- **Amis** : ajout par pseudo, titres À voir en commun. Seule la liste À voir est partagée.
+- **Mes données** : import depuis TV Time, Trakt ou Letterboxd, export complet, suppression du compte.
+- **Hors ligne** : les listes s'ouvrent et se modifient sans réseau ; l'envoi reprend tout seul.
 
 ---
 
@@ -80,9 +49,9 @@ Swochi fonctionne comme un Tinder pour les films. Vous swipez les affiches une p
 
 Swochi adapte les films suggérés à votre profil :
 
-- **Nouveau compte** — les films proposés sont des incontournables triés par popularité
-- **Utilisateur actif (≥ 2 films aimés)** — les suggestions sont d'abord basées sur les recommandations TMDB de vos derniers films likés, puis complétées par le catalogue général
-- **Filtre genre actif** — les films du genre choisi, triés par popularité
+- **Nouveau compte** : les films proposés sont des incontournables triés par popularité
+- **Utilisateur actif (≥ 2 films aimés)** : les suggestions sont d'abord basées sur les recommandations TMDB de vos derniers films likés, puis complétées par le catalogue général
+- **Filtre genre actif** : les films du genre choisi, triés par popularité
 
 Les films déjà swipés ne réapparaissent jamais. La position dans le catalogue est mémorisée entre les sessions pour ne pas repasser par les mêmes pages.
 
@@ -105,16 +74,17 @@ Les films déjà swipés ne réapparaissent jamais. La position dans le catalogu
 ## Sécurité
 
 - Chaque utilisateur ne peut modifier que ses propres données (règles Firestore)
-- Les pseudos sont réservés atomiquement — deux personnes ne peuvent pas choisir le même simultanément
+- Les pseudos sont réservés atomiquement : deux personnes ne peuvent pas choisir le même simultanément
 - Les requêtes Firebase sont protégées par reCAPTCHA v3 (invisible)
-- Les clés d'API ne sont jamais exposées dans le code source
+- E-mail, listes et suivi sont privés ; un ami accepté ne lit que la liste « À voir »
+- Les clés ne sont pas dans le dépôt, mais la clé TMDB et la configuration Firebase se trouvent dans le JavaScript livré au navigateur, comme pour toute application web sans serveur. Les données sont protégées par les règles Firestore, pas par ces clés
 
 ---
 
 ## Lancer le projet en local
 
 ### Prérequis
-- Node.js 20+
+- Node.js 22
 - Un projet Firebase (Auth + Firestore activés)
 - Une clé API TMDB (https://www.themoviedb.org/settings/api)
 
@@ -123,7 +93,7 @@ Les films déjà swipés ne réapparaissent jamais. La position dans le catalogu
 ```bash
 git clone https://github.com/Mano515/swochi.git
 cd swochi
-npm install --legacy-peer-deps
+npm ci
 ```
 
 ### Variables d'environnement
@@ -147,13 +117,22 @@ REACT_APP_RECAPTCHA_KEY=...
 npm start
 ```
 
-L'app est disponible sur http://localhost:3000
+L'app est disponible sur http://localhost:3000, **reliée au vrai projet Firebase**. Pour travailler sans risque, lancer `npm run emulateurs`, puis `npm start` avec `REACT_APP_EMULATEURS=1`.
+
+### Contrôles
+
+```bash
+npm run verifier   # lint, règles Firestore, tests unitaires, build
+npm run test:e2e   # parcours complets sur émulateurs (JDK 21)
+```
+
+Voir aussi [l'architecture](docs/ARCHITECTURE.md).
 
 ---
 
 ## Application Android
 
-L'app Android est la même base React, empaquetée avec **Capacitor 7** dans une
+L'app Android est la même base React, empaquetée avec **Capacitor 8** dans une
 coquille native. Une seule source de vérité : tout ce qui est corrigé sur le web
 part aussi dans l'app.
 
@@ -171,7 +150,7 @@ part aussi dans l'app.
 ### Prérequis
 
 - JDK 21
-- Android SDK (platform 35, build-tools 35, platform-tools)
+- Android SDK (platform 36, build-tools 36, platform-tools)
 - `JAVA_HOME` et `ANDROID_HOME` définis
 
 ### Configuration Firebase
@@ -212,4 +191,4 @@ L'APK Android est construit par GitHub Actions à chaque push sur `main`
 
 ---
 
-*Projet personnel — construit avec Claude Code*
+*Projet personnel : construit avec Claude Code*
