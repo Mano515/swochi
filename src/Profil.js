@@ -1,5 +1,6 @@
 import { cleMedia, typeDe } from "./filtres";
 import MesDonnees from "./MesDonnees";
+import EtatSynchro from "./EtatSynchro";
 
 /* ── Portrait de goûts ────────────────────────────
    Tout se calcule sur les listes déjà en mémoire :
@@ -36,7 +37,7 @@ function portrait(films, genres) {
   return { tops, decennie, moyenne, total: films.length };
 }
 
-function Profil({ username, user, listes: listesBrut, genres = [], isGuest, onSeConnecter, onImporter }) {
+function Profil({ username, user, listes: listesBrut, genres = [], isGuest, onSeConnecter, onImporter, enAttente = 0, onRenvoyer }) {
   const listes = {
     aVoir:        listesBrut?.aVoir || [],
     enCours:      listesBrut?.enCours || [],
@@ -115,6 +116,7 @@ function Profil({ username, user, listes: listesBrut, genres = [], isGuest, onSe
         <div style={{ textAlign: "center" }}>
           <p style={{ margin: "0 0 5px", fontSize: "var(--t-xl)", fontWeight: "700", color: "var(--text)" }}>@{username}</p>
           <p style={{ margin: 0, color: "var(--text-3)", fontSize: "var(--t-sm)" }}>{user?.email}</p>
+          <EtatSynchro enAttente={enAttente} onRenvoyer={onRenvoyer} />
         </div>
       </div>
 

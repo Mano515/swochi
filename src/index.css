@@ -1355,3 +1355,12 @@ h1, h2, h3 {
 .logo-tmdb { display: block; margin: 12px 0; }
 .donnees-danger { background: #c62828; border-color: #c62828; color: #fff; }
 .donnees-lien { display: inline-flex; align-items: center; min-height: var(--touch); color: var(--accent-txt); font-weight: 700; }
+
+/* ── État d'enregistrement et déconnexion ─────────── */
+.etat-synchro { display: flex; flex-direction: column; align-items: center; gap: 8px; margin-top: 8px; font-size: var(--t-sm); color: var(--text-2); }
+.sortie-fond { position: fixed; inset: 0; z-index: 1300; display: flex; align-items: center; justify-content: center; padding: 24px; background: rgba(0, 0, 0, 0.8); }
+.sortie { width: 100%; max-width: 340px; display: flex; flex-direction: column; gap: 14px; padding: 28px 24px; text-align: center; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-xl); box-shadow: var(--shadow-lg); color: var(--text); }
+.sortie h2 { margin: 0; font-size: var(--t-lg); }
+.sortie p { margin: 0; font-size: var(--t-sm); line-height: 1.6; color: var(--text-2); }
+.sortie-btn { min-height: var(--touch); padding: 10px 16px; border-radius: var(--r-pill); background: none; border: 1px solid var(--border-2); color: var(--red-txt); font: inherit; font-size: var(--t-sm); font-weight: 700; cursor: pointer; }
+.sortie-btn--plein { background: var(--accent); border-color: var(--accent); color: #fff; }

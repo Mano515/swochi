@@ -12,7 +12,11 @@ jest.mock('firebase/auth', () => ({
 }));
 jest.mock('firebase/firestore', () => ({
   doc: (_, ...chemin) => chemin.join('/'), collection: () => ({}), query: () => ({}), where: () => ({}),
-  getDoc: jest.fn(), getDocsFromServer: jest.fn(), onSnapshot: () => () => {}, runTransaction: () => {},
+  getDoc: jest.fn(), getDocsFromServer: jest.fn(), onSnapshot: () => () => {},
+  runTransaction: async (_, faire) => {
+    const { getDoc } = require('firebase/firestore');
+    return faire({ get: getDoc, update: (ref, v) => mockEcrits.push([ref, v]), set: (ref, v) => mockEcrits.push([ref, v]) });
+  },
   setDoc: () => Promise.resolve(), updateDoc: () => Promise.resolve(),
   writeBatch: () => ({
     update: (ref, v) => mockEcrits.push([ref, v]), set: (ref, v) => mockEcrits.push([ref, v]), commit: () => Promise.resolve(),

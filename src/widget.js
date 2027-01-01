@@ -59,6 +59,13 @@ export async function majWidget(enCours, entrees, compte) {
   }
 }
 
+/** Hors connexion : plus rien du compte sur l'écran d'accueil. */
+export async function viderWidget() {
+  if (!estNatif) return;
+  numero += 1; // une mise à jour déjà partie ne doit pas le remplir à nouveau
+  await Natif.definir({ contenu: { compte: "invite", series: [] } }).catch(e => console.error("Widget :", e));
+}
+
 /** Demande à l'écran d'accueil d'ajouter le widget ; faux s'il ne sait pas le faire. */
 export async function epinglerWidget() {
   try { return (await Natif.epingler()).propose; } catch { return false; }

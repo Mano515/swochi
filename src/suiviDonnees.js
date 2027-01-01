@@ -197,13 +197,15 @@ export function fusionnerInvite(compte, invite) {
 }
 
 export function useSuivi(uid, surErreur) {
-  const { entrees, modifier: modifierCle, importer } = useSynchro("suivi", uid, fusionnerInvite, surErreur);
+  const { entrees, modifier: modifierCle, importer, renvoyer, nbAttente } = useSynchro("suivi", uid, fusionnerInvite, surErreur);
   const modifier = useCallback((film, transformer) =>
     modifierCle(cleMedia(film), { id: film.id, type: typeDe(film) }, transformer), [modifierCle]);
 
   return useMemo(() => ({
     entrees,
     importer,
+    renvoyer,
+    nbAttente,
     marquer:   (serie, episodes, date) => modifier(serie, b => ({ vus: ajouterVus(b.vus, episodes, date) })),
     demarquer: (serie, episodes)       => modifier(serie, b => ({ vus: retirerVus(b.vus, episodes) })),
     daterEpisode: (serie, saison, episode, date) => modifier(serie, b => ({
@@ -219,7 +221,7 @@ export function useSuivi(uid, surErreur) {
       revus: Object.entries(b.vus?.[saison] || {}).filter(([, vuLe]) => vuLe !== date)
         .reduce((r, [e]) => poser(r, saison, e, unir(r?.[saison]?.[e], [date])), b.revus || {}),
     })),
-  }), [entrees, importer, modifier]);
+  }), [entrees, importer, modifier, renvoyer, nbAttente]);
 }
 
 export const SuiviContext = createContext(null);

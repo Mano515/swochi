@@ -194,11 +194,3 @@ export async function installerInterception(context) {
   });
   return appelsProd;
 }
-
-/** Vide Auth et Firestore dans les émulateurs locaux demo-swochi. */
-export async function viderEmulateurs() {
-  await Promise.all([
-    fetch("http://127.0.0.1:9099/emulator/v1/projects/demo-swochi/accounts", { method: "DELETE" }),
-    fetch("http://127.0.0.1:8181/emulator/v1/projects/demo-swochi/databases/(default)/documents", { method: "DELETE" }),
-  ]);
-}

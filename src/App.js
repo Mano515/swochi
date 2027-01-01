@@ -17,14 +17,15 @@ import Onboarding   from "./Onboarding";
 import ErrorBoundary from "./ErrorBoundary";
 import SplashScreen from "./SplashScreen";
 import Recherche    from "./Recherche";
-import {
-  differences, ecrireAttente, ecrireCopie, effacerCopies, enregistrerListes, lireAttente, lireCopie, majAmis, preparerPartage, rejouer,
-} from "./partage";
+import { AvertissementSortie } from "./EtatSynchro";
+import { LISTES_VIDES, LISTE_DU_SWIPE, clesSwipesDe, compacterListes, fusionnerListes, normaliserListes, placer } from "./listes";
+import { creerSynchroListes } from "./listesSynchro";
+import { effacerCopies, lireAttente, lireCopie, majAmis, preparerPartage } from "./partage";
 import Suivi        from "./EcranSuivi";
 import { SuiviContext, estVu, jourLocal, useSuivi } from "./suiviDonnees";
 import { fusionnerImport } from "./importDonnees";
 import { evenementsPourNotifications } from "./calendrierDonnees";
-import { majWidget, releverCoches } from "./widget";
+import { majWidget, releverCoches, viderWidget } from "./widget";
 import { ecouterRappels, programmerRappels, rappelsActifs, rappelsDisponibles } from "./notifications";
 import { estNatif, useBoutonRetour, vibrer } from "./native";
 import { ICONES_NAV, IconeSoleil, IconeLune, IconeCroix, IconeOeil, IconeCoeur, IconeRetour, IconeRecherche, IconeFleche } from "./Icones";
@@ -49,22 +50,6 @@ const NAV_ITEMS = [
 
 const DELAI_COPIE_MS = 4000;    // réseau trop lent : on ouvre sur la copie locale
 const DELAI_REESSAI_MS = 30000;
-
-const LISTES_VIDES = { aVoir: [], enCours: [], pasInteresse: [], dejavu: [] };
-
-function normaliserListes(l) {
-  return {
-    aVoir:        l?.aVoir || [],
-    enCours:      l?.enCours || [],
-    pasInteresse: l?.pasInteresse || [],
-    dejavu:       l?.dejavu || [],
-  };
-}
-
-function clesSwipesDe(l) {
-  const n = normaliserListes(l);
-  return [...n.aVoir, ...n.enCours, ...n.pasInteresse, ...n.dejavu].map(cleMedia);
-}
 
 function migrerSwipes(arr) {
   return (arr || []).map(x => {
@@ -112,41 +97,6 @@ function grainesReco(l, mediaType = "movie") {
     if (res.length >= 5) break;
   }
   return res;
-}
-
-function compacterListes(l) {
-  const n = normaliserListes(l);
-  return {
-    aVoir:        n.aVoir.map(f => compacterFilm(f, true)),
-    enCours:      n.enCours.map(f => compacterFilm(f, true)),
-    dejavu:       n.dejavu.map(f => compacterFilm(f, true)),
-    pasInteresse: n.pasInteresse.map(f => compacterFilm(f, false)),
-  };
-}
-
-// Fusionne des listes invité dans un compte existant sans créer de doublons.
-function fusionnerListes(base, invite) {
-  const b = normaliserListes(base);
-  if (!invite) return { listes: b, modifie: false };
-  const deja = new Set(clesSwipesDe(b));
-  let modifie = false;
-  const resultat = {
-    aVoir: [...b.aVoir],
-    enCours: [...b.enCours],
-    pasInteresse: [...b.pasInteresse],
-    dejavu: [...b.dejavu],
-  };
-  for (const cle of ["aVoir", "enCours", "pasInteresse", "dejavu"]) {
-    for (const f of invite[cle] || []) {
-      if (!f) continue;
-      const cm = cleMedia(f);
-      if (deja.has(cm)) continue;
-      deja.add(cm);
-      resultat[cle].push(compacterFilm(f, cle !== "pasInteresse"));
-      modifie = true;
-    }
-  }
-  return { listes: resultat, modifie };
 }
 
 // ─── App ─────────────────────────────────────────────────────────────────────
@@ -198,6 +148,8 @@ function App() {
   const [showOnboarding, setShowOnboarding]     = useState(false);
   const [showGuestPrompt, setShowGuestPrompt]   = useState(false);
   const [toast, setToast]                 = useState(null);
+  const [listesEnAttente, setListesEnAttente] = useState(0);
+  const [sortie, setSortie]               = useState(null);   // déconnexion : null | "envoi" | "bloquee"
   const [avisRapide, setAvisRapide]       = useState(null);   // { id, title } affiché 5 s après un swipe « Déjà vu »
 
   // Refs (pas de re-render nécessaire)
@@ -210,10 +162,20 @@ function App() {
   const listesInviteRef  = useRef(null);     // conserve les swipes invité le temps de choisir un pseudo
   const dejaSwipedRef    = useRef(new Set()); // source de vérité synchrone anti-doublons
   const loadingFilmsRef  = useRef(false);     // évite les préchargements concurrents
-  const saveEnCoursRef   = useRef(false);     // sérialise les sauvegardes Firestore
-  const saveEnAttenteRef = useRef(null);
+  const indexRef         = useRef(0);
+  const toutEffacerRef   = useRef(false);     // déconnexion voulue : rien ne reste sur l'appareil
+  const synchroRef       = useRef(null);      // envoi et écoute des listes du compte ouvert
   const surCopieRef = useRef(false);          // même information, lisible tout de suite
-  const listesConfirmeesRef = useRef(LISTES_VIDES); // dernier état des listes confirmé par Firestore
+  // Listes à jour tout de suite : une action part toujours de l'état réel, même
+  // si un autre appareil vient d'en changer et que l'écran n'est pas redessiné.
+  const listesRef = useRef(LISTES_VIDES);
+
+  function poserListes(l) {
+    listesRef.current = l;
+    setListes(l);
+  }
+
+  indexRef.current = index;
 
   function majDejaSwiped(listeCles) {
     dejaSwipedRef.current = new Set(listeCles);
@@ -244,7 +206,7 @@ function App() {
   // Cocher un épisode met la série « En cours », sauf si elle est déjà rangée dans Déjà vu.
   function suivreSerie(serie) {
     const cm = cleMedia(serie);
-    const dans = cle => listes[cle].some(f => cleMedia(f) === cm);
+    const dans = cle => listesRef.current[cle].some(f => cleMedia(f) === cm);
     if (dans("enCours") || dans("dejavu")) return;
     const de = ["aVoir", "pasInteresse"].find(dans);
     if (de) handleDeplacer(serie, de, "enCours");
@@ -288,8 +250,6 @@ function App() {
   // ── Rappels du calendrier (Android) ─────────────────────────────────────────
   // Reprogrammés une fois par ouverture, une fois les listes chargées.
   useEffect(() => ecouterRappels(() => { setOnglet("suivi"); setVueSuivi("calendrier"); }), []);
-  const listesRef = useRef(listes);
-  listesRef.current = listes;
   const suiviEntreesRef = useRef(suiviBase.entrees);
   suiviEntreesRef.current = suiviBase.entrees;
   const listesPretes = username !== null || isGuest;
@@ -347,6 +307,9 @@ function App() {
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (firebaseUser) => {
+      synchroRef.current?.arreter();
+      synchroRef.current = null;
+      setListesEnAttente(0);
       if (firebaseUser) {
         // Utilisateur connecté → annuler tout fetch invité en cours
         fetchIdRef.current += 1;
@@ -358,11 +321,10 @@ function App() {
         setMenuOuvert(false);
       } else {
         // Déconnexion : repasser en mode invité
-        effacerCopies();
         majSurCopie(false);
         setIsGuest(true);
         setUsername(null);
-        setListes(LISTES_VIDES);
+        poserListes(LISTES_VIDES);
         majDejaSwiped([]);
         setFilms([]);
         setFilmsCherches(false);
@@ -374,7 +336,7 @@ function App() {
       setUser(firebaseUser);
       setLoading(false);
     });
-    return () => unsubscribe();
+    return () => { unsubscribe(); synchroRef.current?.arreter(); };
   }, []);
 
   // ── Chargement des genres TMDB (Films & Séries) ──────────────────────────────
@@ -409,11 +371,9 @@ function App() {
       const copie = lireCopie(user.uid);
       if (!copie) return false;
       const base = normaliserListes(copie.listes);
-      const locales = rejouer(base, lireAttente(user.uid));
-      listesConfirmeesRef.current = base;
+      const locales = ouvrirSynchro(copie.username, base).listes();
       majSurCopie(true);
-      setListes(locales);
-      listesRef.current = locales;
+      poserListes(locales);
       choisirOngletDepart(locales);
       majDejaSwiped(clesSwipesDe(locales));
       setUsername(copie.username);
@@ -444,7 +404,7 @@ function App() {
           // Nouveau compte : on garde les swipes invité pour les sauvegarder
           // dès la validation du pseudo dans handleChoisirUsername.
           listesInviteRef.current = guestListes;
-          setListes(listesBase);
+          poserListes(listesBase);
           majDejaSwiped([]);
           setUsername("");
           setLoadingUserData(false);
@@ -453,19 +413,15 @@ function App() {
 
         // Compte existant : on fusionne d'éventuels swipes faits en mode invité.
         // Les modifications restées sans réseau à la dernière fermeture sont rejouées d'abord.
-        const attente = depuisCopie
-          ? differences(listesConfirmeesRef.current, listesRef.current)
-          : lireAttente(user.uid);
-        const fusion = fusionnerListes(rejouer(listesBase, attente), guestListes);
+        const synchro = synchroRef.current || ouvrirSynchro(snap.data().username, listesBase);
+        synchro.joindre(listesBase);
+        const fusion = fusionnerListes(synchro.listes(), guestListes);
         const listesFusionnees = fusion.listes;
-        const modifie = fusion.modifie || attente.length > 0;
+        if (fusion.modifie) synchro.modifier(listesFusionnees);
         localStorage.removeItem("swochi_guest_listes");
         localStorage.removeItem("swochi_guest_swiped");
         listesInviteRef.current = null;
 
-        listesConfirmeesRef.current = listesBase;
-        ecrireCopie(user.uid, snap.data().username, listesBase);
-        if (modifie) saveListes(listesFusionnees, user.uid);
         // `amis` absent : compte d'avant la séparation privé / partagé.
         if (!snap.data().amis) {
           preparerPartage(user.uid, snap.data().username, compacterListes(listesFusionnees).aVoir)
@@ -476,7 +432,7 @@ function App() {
 
         const idsDejaSwiped = clesSwipesDe(listesFusionnees);
 
-        setListes(listesFusionnees);
+        poserListes(listesFusionnees);
         majDejaSwiped(idsDejaSwiped);
         setUsername(snap.data().username);
         if (depuisCopie) { // l'écran est déjà en cours d'utilisation : on n'y touche pas
@@ -513,6 +469,22 @@ function App() {
     if (retourReseau && !films.length) relancerCatalogue();
   }, [retourReseau]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  /** Envoi et écoute des listes du compte `user`, à partir d'un état connu du serveur. */
+  function ouvrirSynchro(pseudo, base) {
+    synchroRef.current?.arreter();
+    synchroRef.current = creerSynchroListes({
+      uid: user.uid, username: pseudo, base, ops: lireAttente(user.uid),
+      surEtat: setListesEnAttente,
+      surEchec: () => afficherToast("Gardé sur cet appareil. L'envoi reprendra tout seul."),
+      surDistant: l => { // changé sur un autre appareil : la carte affichée reste en place
+        poserListes(l);
+        majDejaSwiped(clesSwipesDe(l));
+        setFilms(prev => prev.filter((f, i) => i <= indexRef.current || !dejaSwipedRef.current.has(cleMedia(f))));
+      },
+    });
+    return synchroRef.current;
+  }
+
   function relancerCatalogue() {
     chargerFilms(parseInt(localStorage.getItem(clePage(mediaActif)) || "1", 10), dejaSwiped, [], filtres, grainesReco(listes, mediaActif), mediaActif);
   }
@@ -528,7 +500,7 @@ function App() {
     const savedListes = normaliserListes(lireStockageJson("swochi_guest_listes", null));
     const savedSwiped = migrerSwipes(lireStockageJson("swochi_guest_swiped", []));
 
-    setListes(savedListes);
+    poserListes(savedListes);
     choisirOngletDepart(savedListes);
     majDejaSwiped(savedSwiped);
     setIndex(0);
@@ -650,43 +622,60 @@ function App() {
     }
   }
 
-  // ── Sauvegarde Firestore sérialisée (évite qu'un swipe ancien écrase un swipe récent) ──
+  // ── Sauvegarde ──────────────────────────────────────────────────────────────
 
-  // Chaque modification est d'abord notée sur l'appareil : si l'app est fermée
-  // avant le retour du réseau, elle est rejouée au lancement suivant.
-  async function saveListes(newListes, uid = isGuest ? null : user?.uid) {
-    if (!uid) return;
-    ecrireAttente(uid, differences(listesConfirmeesRef.current, newListes));
-    if (surCopieRef.current) return; // rejoué quand le compte sera joint
-    saveEnAttenteRef.current = newListes;
-    if (saveEnCoursRef.current) return;
-    saveEnCoursRef.current = true;
-    try {
-      while (saveEnAttenteRef.current) {
-        const aEcrire = saveEnAttenteRef.current;
-        saveEnAttenteRef.current = null;
-        await enregistrerListes(uid, compacterListes(aEcrire), aEcrire.aVoir !== listesConfirmeesRef.current.aVoir);
-        listesConfirmeesRef.current = aEcrire;
-        const pseudo = username || lireCopie(uid)?.username; // au chargement, `username` n'est pas encore posé
-        if (pseudo) ecrireCopie(uid, pseudo, compacterListes(aEcrire));
-        ecrireAttente(uid, saveEnAttenteRef.current ? differences(aEcrire, saveEnAttenteRef.current) : []);
-      }
-    } catch (e) {
-      console.error("Erreur sauvegarde:", e);
-      afficherToast("Sauvegarde échouée, vérifiez votre connexion.");
-    } finally {
-      saveEnCoursRef.current = false;
-    }
-  }
-
-  // Sauvegarde locale pour les invités (localStorage) + Firestore pour les comptes.
+  // Compte : noté sur l'appareil puis envoyé (listesSynchro.js). Invité : localStorage.
   function sauvegarderListes(newListes, newSwiped) {
-    saveListes(newListes);
     if (isGuest) {
       localStorage.setItem("swochi_guest_listes", JSON.stringify(newListes));
-      localStorage.setItem("swochi_guest_swiped", JSON.stringify(newSwiped ?? dejaSwiped));
+      localStorage.setItem("swochi_guest_swiped", JSON.stringify(newSwiped ?? [...dejaSwipedRef.current]));
+    } else synchroRef.current?.modifier(newListes);
+  }
+
+  // ── Déconnexion ─────────────────────────────────────────────────────────────
+
+  const nbEnAttente = () =>
+    (synchroRef.current?.nbAttente() || 0) + suiviBase.nbAttente() + listesPerso.nbAttente();
+
+  function renvoyer() {
+    synchroRef.current?.envoyer();
+    suiviBase.renvoyer();
+    listesPerso.renvoyer();
+  }
+
+  /** Envoie d'abord ce qui attend ; si c'est impossible, demande avant de le perdre. */
+  async function seDeconnecter() {
+    setMenuOuvert(false);
+    if (nbEnAttente()) {
+      setSortie("envoi");
+      renvoyer();
+      for (let i = 0; i < 20 && nbEnAttente(); i++) await new Promise(r => setTimeout(r, 300));
+      if (nbEnAttente()) { setSortie("bloquee"); return; }
+    }
+    await quitterCompte();
+  }
+
+  async function quitterCompte() {
+    setSortie(null);
+    toutEffacerRef.current = true;
+    try {
+      await signOut(auth);
+    } catch (e) {
+      toutEffacerRef.current = false;
+      console.error("Déconnexion :", e);
+      afficherToast("Déconnexion impossible. Réessaie.");
     }
   }
+
+  // Une fois les écoutes du compte arrêtées (sinon elles réécriraient la copie).
+  // Session fermée sans que l'utilisateur l'ait demandé : ce qui n'est pas envoyé
+  // reste, pour repartir à sa prochaine connexion.
+  useEffect(() => {
+    if (loading || user) return;
+    effacerCopies(!toutEffacerRef.current);
+    toutEffacerRef.current = false;
+    viderWidget();
+  }, [loading, user]);
 
   // ── Choix du pseudo (1ère connexion) ────────────────────────────────────────
 
@@ -715,10 +704,9 @@ function App() {
       localStorage.removeItem("swochi_guest_listes");
       localStorage.removeItem("swochi_guest_swiped");
       listesInviteRef.current = null;
-      listesConfirmeesRef.current = listesInitiales;
-      ecrireCopie(user.uid, pseudo, listesInitiales);
+      ouvrirSynchro(pseudo, listesInitiales).joindre(listesInitiales);
       const idsInit = clesSwipesDe(listesInitiales);
-      setListes(listesInitiales);
+      poserListes(listesInitiales);
       majDejaSwiped(idsInit);
       setUsername(pseudo);
       chargerFilms(1, idsInit, [], filtres, grainesReco(listesInitiales, mediaActif), mediaActif);
@@ -736,14 +724,9 @@ function App() {
     const filmCompact = compacterFilm(film, direction !== "left");
     const cm = cleMedia(filmCompact);
 
-    // Mettre à jour la liste correspondante
-    const newListes = { ...listes };
-    if (direction === "right") newListes.aVoir        = [...listes.aVoir, filmCompact];
-    if (direction === "left")  newListes.pasInteresse = [...listes.pasInteresse, filmCompact];
-    if (direction === "up")    newListes.dejavu       = [...listes.dejavu, filmCompact];
-
-    const newSwiped = [...dejaSwiped, cm];
-    setListes(newListes);
+    const newListes = placer(listesRef.current, filmCompact, LISTE_DU_SWIPE[direction]);
+    const newSwiped = [...new Set([...dejaSwipedRef.current, cm])];
+    poserListes(newListes);
     majDejaSwiped(newSwiped);
     setIndex(i => i + 1);
     setHistorique(h => [...h, { film: filmCompact, direction }]);
@@ -782,42 +765,43 @@ function App() {
       return copie;
     });
     const newListes = {
-      ...listes,
-      dejavu: maj(listes.dejavu),
-      enCours: maj(listes.enCours),
+      ...listesRef.current,
+      dejavu: maj(listesRef.current.dejavu),
+      enCours: maj(listesRef.current.enCours),
     };
-    setListes(newListes);
-    sauvegarderListes(newListes, dejaSwiped);
+    poserListes(newListes);
+    sauvegarderListes(newListes);
   }
 
+  // Annule le dernier swipe encore en place : un titre déplacé ou retiré depuis
+  // (ici ou sur un autre appareil) est un choix plus récent, on n'y touche pas.
   function handleRetour() {
-    if (historique.length === 0) return;
-    const { film, direction } = historique[historique.length - 1];
-    const cm = cleMedia(film);
-
-    const newListes = { ...listes };
-    if (direction === "right") newListes.aVoir        = listes.aVoir.filter(f => cleMedia(f) !== cm);
-    if (direction === "left")  newListes.pasInteresse = listes.pasInteresse.filter(f => cleMedia(f) !== cm);
-    if (direction === "up")    newListes.dejavu       = listes.dejavu.filter(f => cleMedia(f) !== cm);
-
-    const newSwiped = dejaSwiped.filter(c => c !== cm);
-    setListes(newListes);
+    const enPlace = ({ film, direction }) =>
+      listesRef.current[LISTE_DU_SWIPE[direction]].some(f => cleMedia(f) === cleMedia(film));
+    const valides = historique.filter(enPlace);
+    const dernier = valides.pop();
+    setHistorique(valides);
+    if (!dernier) return;
+    const cm = cleMedia(dernier.film);
+    const newListes = placer(listesRef.current, dernier.film, null);
+    const newSwiped = [...dejaSwipedRef.current].filter(c => c !== cm);
+    poserListes(newListes);
     majDejaSwiped(newSwiped);
-    setIndex(i => i - 1);
-    setHistorique(h => h.slice(0, -1));
+    const position = films.findIndex(f => cleMedia(f) === cm);
+    if (position >= 0) setIndex(position);
+    else setFilms(prev => [...prev.slice(0, index), dernier.film, ...prev.slice(index)]);
     sauvegarderListes(newListes, newSwiped);
   }
+
+  const oublierSwipe = cm => setHistorique(h => h.filter(x => cleMedia(x.film) !== cm));
 
   // Déplace un titre d'une liste à une autre (depuis "Mes listes")
   function handleDeplacer(film, de, vers) {
     const cm = cleMedia(film);
-    const newListes = {
-      ...listes,
-      [de]:   listes[de].filter(f => cleMedia(f) !== cm),
-      [vers]: [...listes[vers], compacterFilm(film, vers !== "pasInteresse")],
-    };
-    setListes(newListes);
-    sauvegarderListes(newListes, dejaSwiped);
+    const newListes = placer(listesRef.current, compacterFilm(film, vers !== "pasInteresse"), vers);
+    oublierSwipe(cm);
+    poserListes(newListes);
+    sauvegarderListes(newListes);
     // Un film « À voir » qui passe en « Déjà vu » vient d'être regardé (date modifiable dans la fiche).
     if (de === "aVoir" && vers === "dejavu" && typeDe(film) === "movie" && !suiviBase.entrees[cm]?.vuLe) {
       suiviBase.daterFilm(film, jourLocal());
@@ -827,10 +811,10 @@ function App() {
   // Fusionne un import (Profil, Mes données) dans les listes et le suivi
   function importerDonnees(trouves, perso) {
     if (perso) listesPerso.importer(perso).catch(e => console.error("Import des listes perso :", e));
-    const fusion = fusionnerImport(listes, suiviBase.entrees, trouves);
+    const fusion = fusionnerImport(listesRef.current, suiviBase.entrees, trouves);
     const newListes = compacterListes(fusion.listes);
     const newSwiped = clesSwipesDe(newListes);
-    setListes(newListes);
+    poserListes(newListes);
     majDejaSwiped(newSwiped);
     setFilms(prev => prev.filter((f, i) => i < index || !dejaSwipedRef.current.has(cleMedia(f))));
     sauvegarderListes(newListes, newSwiped);
@@ -843,9 +827,9 @@ function App() {
     setShowOnboarding(false);
     const nouvelles = series.filter(s => !dejaSwipedRef.current.has(cleMedia(s)));
     if (nouvelles.length) {
-      const newListes = { ...listes, enCours: [...listes.enCours, ...nouvelles.map(s => compacterFilm(s))] };
-      const newSwiped = [...dejaSwiped, ...nouvelles.map(cleMedia)];
-      setListes(newListes);
+      const newListes = { ...listesRef.current, enCours: [...listesRef.current.enCours, ...nouvelles.map(s => compacterFilm(s))] };
+      const newSwiped = [...dejaSwipedRef.current, ...nouvelles.map(cleMedia)];
+      poserListes(newListes);
       majDejaSwiped(newSwiped);
       sauvegarderListes(newListes, newSwiped);
     }
@@ -854,11 +838,12 @@ function App() {
   }
 
   // Supprime un titre d'une liste (depuis "Mes listes")
-  function handleSupprimer(film, de) {
+  function handleSupprimer(film) {
     const cm = cleMedia(film);
-    const newListes = { ...listes, [de]: listes[de].filter(f => cleMedia(f) !== cm) };
-    const newSwiped = dejaSwiped.filter(c => c !== cm);
-    setListes(newListes);
+    const newListes = placer(listesRef.current, film, null);
+    oublierSwipe(cm);
+    const newSwiped = [...dejaSwipedRef.current].filter(c => c !== cm);
+    poserListes(newListes);
     majDejaSwiped(newSwiped);
     sauvegarderListes(newListes, newSwiped);
   }
@@ -867,9 +852,9 @@ function App() {
   function ajouterFilmDansListe(film, liste) {
     const cm = cleMedia(film);
     if (dejaSwipedRef.current.has(cm)) return;
-    const newSwiped = [...dejaSwiped, cm];
-    const newListes = { ...listes, [liste]: [...listes[liste], compacterFilm(film, liste !== "pasInteresse")] };
-    setListes(newListes);
+    const newSwiped = [...dejaSwipedRef.current, cm];
+    const newListes = { ...listesRef.current, [liste]: [...listesRef.current[liste], compacterFilm(film, liste !== "pasInteresse")] };
+    poserListes(newListes);
     majDejaSwiped(newSwiped);
     setFilms(prev => prev.filter((f, i) => i < index || cleMedia(f) !== cm));
     sauvegarderListes(newListes, newSwiped);
@@ -1011,6 +996,8 @@ function App() {
         />
       )}
 
+      {sortie && <AvertissementSortie etat={sortie} nb={nbEnAttente()} onRester={() => setSortie(null)} onQuitter={quitterCompte} />}
+
       {/* Menu burger mobile */}
       <MenuBurger
         ouvert={menuOuvert}
@@ -1020,6 +1007,7 @@ function App() {
         isGuest={isGuest}
         onSeConnecter={ouvrirConnexion}
         username={username}
+        onSeDeconnecter={seDeconnecter}
         totalSwipes={listes.aVoir.length + listes.enCours.length + listes.dejavu.length + listes.pasInteresse.length}
       />
 
@@ -1066,7 +1054,7 @@ function App() {
             {theme === "dark" ? "Mode clair" : "Mode sombre"}
           </button>
           {!isGuest && (
-            <button onClick={() => signOut(auth)} className="sidebar-nav-item" style={{ color: "var(--red-txt)" }}>
+            <button onClick={seDeconnecter} className="sidebar-nav-item" style={{ color: "var(--red-txt)" }}>
               <IconeFleche vers="gauche" taille={18} />
               Se déconnecter
             </button>
@@ -1251,7 +1239,7 @@ function App() {
                       mediaType={mediaActif}
                       nbFiltres={nbFiltresActifs(filtres, mediaActif)}
                       onEffacerFiltres={() => appliquerFiltres(FILTRES_DEFAUT)}
-                      onRelancer={() => { setIndex(0); setFilms([]); localStorage.removeItem(clePage(mediaActif)); chargerFilms(1, dejaSwiped, [], filtres, null, mediaActif); }}
+                      onRelancer={() => { setIndex(0); setFilms([]); setHistorique([]); localStorage.removeItem(clePage(mediaActif)); chargerFilms(1, dejaSwiped, [], filtres, null, mediaActif); }}
                     />
                   )}
                 </div>
@@ -1330,7 +1318,7 @@ function App() {
           {onglet === "profil" && (
             <div className="onglet-content">
               <ErrorBoundary>
-                <Profil username={username} user={user} listes={listes} genres={tousGenres} isGuest={isGuest} onSeConnecter={ouvrirConnexion} onImporter={importerDonnees} />
+                <Profil username={username} user={user} listes={listes} genres={tousGenres} isGuest={isGuest} onSeConnecter={ouvrirConnexion} onImporter={importerDonnees} enAttente={listesEnAttente + suiviBase.nbAttente() + listesPerso.nbAttente()} onRenvoyer={renvoyer} />
               </ErrorBoundary>
             </div>
           )}

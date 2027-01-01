@@ -9,6 +9,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { collection, doc, onSnapshot, setDoc, writeBatch } from "firebase/firestore";
 import { db } from "./firebase";
+import { creerReprise } from "./reprise";
 
 /** La version distante remplace la locale seulement si elle est plus récente. */
 export function fusionnerDistant(local, distant) {
@@ -55,8 +56,15 @@ export function useSynchro(nom, uid, fusionnerInvite, surErreur) {
     setEntrees(suivantes);
   }, [nom]);
 
+  const nbAttente = useCallback(() => Object.values(entreesRef.current).filter(e => e.attente).length, []);
+
+  const repriseRef = useRef(null);
+  if (!repriseRef.current) repriseRef.current = creerReprise(() => renvoyerRef.current());
+  const renvoyerRef = useRef(() => {});
+
   const signaler = useCallback(e => {
     console.error(`Synchro ${nom} :`, e);
+    if (uidRef.current) repriseRef.current.echec();
     if (dejaSignale.current) return;
     dejaSignale.current = true;
     erreurRef.current?.();
@@ -70,9 +78,16 @@ export function useSynchro(nom, uid, fusionnerInvite, surErreur) {
         const actuelle = entreesRef.current[cle];
         if (uidRef.current !== pour || actuelle?.maj !== entree.maj) return;
         appliquer({ ...entreesRef.current, [cle]: versDoc(actuelle) });
+        if (!nbAttente()) { repriseRef.current.fini(); dejaSignale.current = false; }
       })
       .catch(signaler);
-  }, [appliquer, signaler, nom]);
+  }, [appliquer, signaler, nbAttente, nom]);
+
+  const renvoyer = useCallback(() => {
+    if (!uidRef.current) return;
+    for (const [cle, e] of Object.entries(entreesRef.current)) if (e.attente) pousser(cle, e);
+  }, [pousser]);
+  renvoyerRef.current = renvoyer;
 
   useEffect(() => {
     uidRef.current = uid;
@@ -86,7 +101,8 @@ export function useSynchro(nom, uid, fusionnerInvite, surErreur) {
     // Premier instantané : le compte d'abord, puis le suivi invité par-dessus,
     // sinon une entrée invité récente masquerait les épisodes déjà en ligne.
     let premier = true;
-    return onSnapshot(collection(db, "users", uid, nom), { includeMetadataChanges: true }, snap => {
+    const reprise = repriseRef.current;
+    const desabonner = onSnapshot(collection(db, "users", uid, nom), { includeMetadataChanges: true }, snap => {
       // Sans réseau, le premier instantané est vide : attendre celui du serveur.
       if (premier && snap.metadata.fromCache) return;
       const distant = {};
@@ -101,6 +117,7 @@ export function useSynchro(nom, uid, fusionnerInvite, surErreur) {
       premier = false;
       for (const [cle, e] of Object.entries(suivantes)) if (e.attente) pousser(cle, e);
     }, signaler);
+    return () => { desabonner(); reprise.fini(); };
   }, [uid, nom, fusionnerInvite, appliquer, pousser, signaler]);
 
   const modifier = useCallback((cle, neuve, transformer) => {
@@ -129,5 +146,9 @@ export function useSynchro(nom, uid, fusionnerInvite, surErreur) {
     }
   }, [appliquer, nom]);
 
-  return { entrees, modifier, importer };
+  return {
+    entrees, modifier, importer, renvoyer,
+    /** Modifications pas encore confirmées par le serveur (aucune sans compte). */
+    nbAttente: useCallback(() => (uidRef.current ? nbAttente() : 0), [nbAttente]),
+  };
 }

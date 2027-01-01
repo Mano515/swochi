@@ -2,15 +2,12 @@ import { test, expect } from "@playwright/test";
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
-import { installerInterception, viderEmulateurs } from "./tmdb-mock.js";
-import { creerCompte, passerAccueil } from "./outils.mjs";
+import { installerInterception } from "./tmdb-mock.js";
+import { creerCompte, passerAccueil, suffixe } from "./outils.mjs";
 
 test.describe("Parcours Swochi sur émulateurs (demo-swochi)", () => {
-  test.beforeEach(async () => {
-    await viderEmulateurs();
-  });
-
   test("1. Invité puis création de compte avec reprise des listes", async ({ browser }) => {
+    const n = suffixe();
     const context = await browser.newContext();
     const appelsProd = await installerInterception(context);
     const page = await context.newPage();
@@ -24,7 +21,7 @@ test.describe("Parcours Swochi sur émulateurs (demo-swochi)", () => {
     await expect(page.getByRole("article", { name: /Fight Club/i })).toBeVisible();
 
     // Créer un compte et vérifier la reprise
-    await creerCompte(page, "alice@demo.test", "secret123", "alice_demo");
+    await creerCompte(page, `alice${n}@demo.test`, "secret123", `alice_demo_${n}`);
     await page.getByRole("button", { name: "Mes listes" }).click();
     await expect(page.getByRole("button", { name: /Voir les détails de Inception/i })).toBeVisible();
 
@@ -116,6 +113,7 @@ test.describe("Parcours Swochi sur émulateurs (demo-swochi)", () => {
   });
 
   test("6. Ami, demande et titres communs", async ({ browser }) => {
+    const n = suffixe();
     const ctxAlice = await browser.newContext();
     const ctxBob = await browser.newContext();
     const prodAlice = await installerInterception(ctxAlice);
@@ -130,7 +128,7 @@ test.describe("Parcours Swochi sur émulateurs (demo-swochi)", () => {
     await expect(pageAlice.getByRole("article", { name: /Inception/i })).toBeVisible();
     await pageAlice.getByRole("button", { name: "À voir" }).click();
     await expect(pageAlice.getByRole("article", { name: /Fight Club/i })).toBeVisible();
-    await creerCompte(pageAlice, "alice2@demo.test", "secret123", "alice_match");
+    await creerCompte(pageAlice, `alice2${n}@demo.test`, "secret123", `alice_match_${n}`);
 
     // Bob crée son compte avec Inception dans À voir
     await pageBob.goto("/");
@@ -138,19 +136,19 @@ test.describe("Parcours Swochi sur émulateurs (demo-swochi)", () => {
     await expect(pageBob.getByRole("article", { name: /Inception/i })).toBeVisible();
     await pageBob.getByRole("button", { name: "À voir" }).click();
     await expect(pageBob.getByRole("article", { name: /Fight Club/i })).toBeVisible();
-    await creerCompte(pageBob, "bob2@demo.test", "secret123", "bob_match");
+    await creerCompte(pageBob, `bob2${n}@demo.test`, "secret123", `bob_match_${n}`);
 
     // Alice envoie une demande à @bob_match
     await pageAlice.getByRole("button", { name: "Amis" }).click();
     await pageAlice.getByRole("button", { name: "+ Ajouter un ami" }).click();
-    await pageAlice.getByPlaceholder("pseudo de ton ami").fill("bob_match");
+    await pageAlice.getByPlaceholder("pseudo de ton ami").fill(`bob_match_${n}`);
     await pageAlice.getByRole("button", { name: "Chercher", exact: true }).click();
     await pageAlice.getByRole("button", { name: "Ajouter", exact: true }).click();
     await expect(pageAlice.getByText(/Demande envoyée/i)).toBeVisible();
 
     // Bob accepte la demande
     await pageBob.getByRole("button", { name: "Amis" }).click();
-    await expect(pageBob.getByText("@alice_match")).toBeVisible();
+    await expect(pageBob.getByText(`@alice_match_${n}`)).toBeVisible();
     await pageBob.getByRole("button", { name: "Accepter" }).click();
     await expect(pageBob.getByRole("button", { name: /Comparer/i })).toBeVisible();
 
@@ -221,13 +219,14 @@ test.describe("Parcours Swochi sur émulateurs (demo-swochi)", () => {
   });
 
   test("8. Hors ligne puis retour", async ({ browser }) => {
+    const n = suffixe();
     const context = await browser.newContext();
     const appelsProd = await installerInterception(context);
     const page = await context.newPage();
 
     await page.goto("/");
     await passerAccueil(page);
-    await creerCompte(page, "offline@demo.test", "secret123", "offline_user");
+    await creerCompte(page, `offline${n}@demo.test`, "secret123", `offline_user_${n}`);
 
     // Swipe Inception en ligne puis attendre la sauvegarde
     await expect(page.getByRole("article", { name: /Inception/i })).toBeVisible();
@@ -253,13 +252,14 @@ test.describe("Parcours Swochi sur émulateurs (demo-swochi)", () => {
   });
 
   test("9. Suppression du compte", async ({ browser }) => {
+    const n = suffixe();
     const context = await browser.newContext();
     const appelsProd = await installerInterception(context);
     const page = await context.newPage();
 
     await page.goto("/");
     await passerAccueil(page);
-    await creerCompte(page, "bye@demo.test", "secret123", "bye_user");
+    await creerCompte(page, `bye${n}@demo.test`, "secret123", `bye_user_${n}`);
 
     await page.getByRole("button", { name: "Profil" }).click();
     await page.getByRole("button", { name: "Supprimer mon compte…" }).click();
@@ -271,7 +271,7 @@ test.describe("Parcours Swochi sur émulateurs (demo-swochi)", () => {
 
     // Le compte supprimé ne peut plus se connecter
     await page.getByRole("button", { name: /Se connecter|Créer un compte/i }).first().click();
-    await page.getByLabel("Adresse e-mail").fill("bye@demo.test");
+    await page.getByLabel("Adresse e-mail").fill(`bye${n}@demo.test`);
     await page.getByLabel("Mot de passe").fill("secret123");
     await page.getByRole("button", { name: "Se connecter" }).last().click();
     await expect(page.getByRole("alert")).toContainText(/incorrect/i);

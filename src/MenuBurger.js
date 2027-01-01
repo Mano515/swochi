@@ -1,6 +1,4 @@
 import { useEffect, useRef } from "react";
-import { auth } from "./firebase";
-import { signOut } from "firebase/auth";
 import { useTheme } from "./ThemeContext";
 import { ICONES_NAV, IconeSoleil, IconeLune, IconeCroix } from "./Icones";
 
@@ -14,7 +12,7 @@ const ONGLETS_COMPLET = [
 
 const FOCUSABLES = 'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])';
 
-function MenuBurger({ ouvert, onFermer, onglet, onOnglet, isGuest, onSeConnecter, username, totalSwipes = 0 }) {
+function MenuBurger({ ouvert, onFermer, onglet, onOnglet, isGuest, onSeConnecter, onSeDeconnecter, username, totalSwipes = 0 }) {
   const drawerRef    = useRef(null);
   const fermerBtnRef = useRef(null);
   const ONGLETS      = ONGLETS_COMPLET;
@@ -221,7 +219,7 @@ function MenuBurger({ ouvert, onFermer, onglet, onOnglet, isGuest, onSeConnecter
             </button>
           ) : (
             <button
-              onClick={() => signOut(auth)}
+              onClick={onSeDeconnecter}
               style={{
                 width: "100%", background: "transparent",
                 border: "1px solid var(--border-2)", color: "var(--red-txt)",

@@ -81,22 +81,21 @@ export function ecrireCopie(uid, username, listes) {
   catch { /* stockage plein : l'ancienne copie reste valable */ }
 }
 
-/** À la déconnexion : les listes d'un compte ne restent pas sur l'appareil. */
-export function effacerCopies() {
+/** Hors connexion, rien d'un compte ne reste sur l'appareil : listes, suivi, listes perso.
+    `garderAttente` épargne ce qui n'a pas encore été envoyé. */
+export function effacerCopies(garderAttente = false) {
   try {
-    for (const cle of Object.keys(localStorage)) if (cle.startsWith(PREFIXE_COPIE)) localStorage.removeItem(cle);
+    for (const cle of Object.keys(localStorage)) {
+      if (cle.startsWith(PREFIXE_COPIE)) localStorage.removeItem(cle);
+      else if (/^swochi_(listes_attente|suivi|listesPerso)_/.test(cle) && !cle.endsWith("_invite")) {
+        const nonEnvoye = cle.startsWith("swochi_listes_attente_") || /"attente":true/.test(localStorage.getItem(cle));
+        if (!garderAttente || !nonEnvoye) localStorage.removeItem(cle);
+      } else if (!garderAttente && /^swochi_(meta_listes|calendrier)_/.test(cle)) localStorage.removeItem(cle); // caches tirés des listes
+    }
   } catch { /* stockage indisponible */ }
 }
 
 // ─── Écritures ────────────────────────────────────────────────────────────────
-
-/** Listes privées et copie partagée partent ensemble : jamais l'une sans l'autre. */
-export function enregistrerListes(uid, listes, avecPartage) {
-  const lot = writeBatch(db);
-  lot.update(doc(db, "users", uid), { listes });
-  if (avecPartage) lot.set(doc(db, "partage", uid), { aVoir: listes.aVoir });
-  return lot.commit();
-}
 
 /** Aligne la liste des personnes autorisées à lire mon partage.
     Toujours depuis le serveur : hors ligne, getDocs rend une liste vide sans

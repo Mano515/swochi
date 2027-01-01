@@ -1,6 +1,9 @@
 // Gestes communs aux parcours.
 import { expect } from "@playwright/test";
 
+/** Comptes propres à chaque essai : les parcours tournent en parallèle sur les mêmes émulateurs. */
+export const suffixe = () => Math.random().toString(36).slice(2, 9);
+
 export async function passerAccueil(page) {
   const btn = page.getByRole("button", { name: "Découvrir des films" });
   try {

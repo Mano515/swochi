@@ -7,8 +7,8 @@ export default defineConfig({
   testDir: "./e2e",
   timeout: 45_000,
   expect: { timeout: 10_000 },
-  fullyParallel: false,
-  workers: 1, // les émulateurs sont vidés avant chaque test
+  fullyParallel: true,
+  workers: 3,
   retries: 0,
   reporter: "list",
   use: {

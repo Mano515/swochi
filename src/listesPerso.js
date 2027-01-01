@@ -44,13 +44,13 @@ export function fusionnerListesPerso(entrees, importees, maintenant = Date.now()
 }
 
 export function useListesPerso(uid, surErreur) {
-  const { entrees, modifier, importer } = useSynchro("listesPerso", uid, fusionnerInvite, surErreur);
+  const { entrees, modifier, importer, renvoyer, nbAttente } = useSynchro("listesPerso", uid, fusionnerInvite, surErreur);
   return useMemo(() => {
     const listes = Object.entries(entrees).filter(([, l]) => !l.supprimee)
       .map(([id, l]) => ({ id, nom: l.nom, titres: l.titres || [], creee: l.creee || 0 }))
       .sort((a, b) => a.creee - b.creee);
     return {
-      listes,
+      listes, renvoyer, nbAttente,
       creer(nom, film) {
         const id = nouvelId();
         modifier(id, { nom: nom.trim().slice(0, NOM_MAX), titres: [], creee: Date.now() }, l => ({ titres: film ? ajouterTitre(l.titres, film) : [] }));
@@ -63,7 +63,7 @@ export function useListesPerso(uid, surErreur) {
       })),
       importer: importees => importer(fusionnerListesPerso(entrees, importees)),
     };
-  }, [entrees, modifier, importer]);
+  }, [entrees, modifier, importer, renvoyer, nbAttente]);
 }
 
 export const ListesPersoContext = createContext(null);
