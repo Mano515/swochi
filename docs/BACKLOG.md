@@ -109,7 +109,7 @@ Toutes les listes vivent dans un seul champ, `users/{uid}.listes`. Il est lu une
   - Un retrait est une marque `supprime`, sinon un autre appareil hors ligne ressuscite le titre.
   - L'ordre d'ajout vient aujourd'hui de la position dans le tableau : le conserver dans `ajoute`.
   - Un titre n'est que dans une liste à la fois : ce modèle le garantit.
-  Fait : titres en 16 blocs au-delà d'environ 3 000 titres (`src/blocsListes.js`, `docs/MIGRATION-TITRES.md`). Vérifié avec 6 000 titres sur émulateur. Ne sert qu'une fois les règles Firestore déployées.
+  Fait : titres en 16 blocs au-delà d'environ 3 000 titres (`src/blocsListes.js`, `docs/MIGRATION-TITRES.md`). Vérifié avec 6 000 titres sur émulateur. Règles Firestore déployées le 2027-01-02.
 
   Fini quand : SW-101 passe, un swipe n'écrit qu'un petit document privé, un compte de 6 000 titres fonctionne.
 
@@ -311,7 +311,7 @@ Toutes les listes vivent dans un seul champ, `users/{uid}.listes`. Il est lu une
   Les cinq écrans sont cachés derrière un menu, donc deux appuis pour aller cocher un épisode. Quatre ou cinq onglets fixes : Suivi, Découvrir, Mes listes, Amis, Profil. Le menu disparaît.
   Contraintes : zones sûres d'Android, clavier ouvert, écran Découvrir qui tient sans défiler, boutons de swipe sans socle (48 et 60 px) inchangés.
   Fini quand : captures à 360 x 640, 375 x 812 et 412 x 915, thèmes sombre et clair.
-  Fait : barre du bas. Vérifié à 360, 375 et 412 px. Pas encore essayé sur le S23.
+  Fait : barre du bas. Vérifié à 360, 375 et 412 px, et sur le S23.
 
 - [x] **SW-402 · P1 · L · Une adresse par écran** `[code]`
   Aujourd'hui, le bouton retour du navigateur quitte l'application et rien ne se partage. Adresses : `/suivi`, `/decouvrir`, `/listes/:id`, `/amis`, `/profil`, `/film/:id`, `/serie/:id`. Une page inconnue renvoie l'accueil avec un code 200 : prévoir un vrai écran « introuvable ».
@@ -557,7 +557,7 @@ Règles déjà décidées, à respecter partout : aucun texte gris sur fond somb
 
 - [x] **SW-902 · P1 · S · Consentement au partage** `[code]`
   Envoyer une demande donne déjà accès à sa liste « À voir » à la personne visée, avant toute réponse. Ne partager qu'après acceptation, ou le dire clairement au moment d'envoyer. Par défaut : après acceptation. Mettre la politique de confidentialité en accord.
-  Fait : la liste n'est partagée qu'après acceptation. Règle testée, à déployer.
+  Fait : la liste n'est partagée qu'après acceptation. Règle testée et déployée le 2027-01-02.
 
 - [x] **SW-903 · P1 · M · Demandes en double ou croisées** `[code]`
   Identifiant prévisible par paire de comptes pour rendre un doublon impossible, et acceptation automatique si l'autre a déjà demandé. Prévoir les demandes existantes.
@@ -605,7 +605,7 @@ Règles déjà décidées, à respecter partout : aucun texte gris sur fond somb
 
 - [x] **SW-1003 · P2 · S · Cache du navigateur** `[mesuré]`
   Les fichiers à nom unique sont servis avec `s-maxage` sans `max-age`. Ajouter `public, max-age=31536000, immutable` pour `/static/`.
-  Fait : en-têtes dans `vercel.json`. À contrôler en ligne après déploiement.
+  Fait : en-têtes dans `vercel.json`. Contrôlé en ligne le 2027-01-02.
 
 - [ ] **SW-1004 · P2 · M · Images adaptées**
   `w780` pour la carte sur tous les écrans. `srcset`, dimensions déclarées, image suivante préchargée une seule fois, respect du mode économie de données.
@@ -625,7 +625,7 @@ Règles déjà décidées, à respecter partout : aucun texte gris sur fond somb
 
 - [ ] **SW-1101 · P1 · M · Liens vers l'application**
   Ouvrir `swochi.vercel.app/film/…`, `/serie/…` et `/ajouter/…` dans l'application. Préparer `assetlinks.json` (absent aujourd'hui : l'adresse renvoie l'accueil). **Manuel** : empreinte de la clé finale, donc après le choix Play Store.
-  En partie : manifeste et `assetlinks.json` prêts. Ne marche qu'une fois le site déployé. Ajouter la clé Google Play le jour venu.
+  En partie : `assetlinks.json` en ligne, domaine vérifié par Android sur le S23. Ouverture d'un vrai lien pas encore essayée. Ajouter la clé Google Play le jour venu.
 
 - [x] **SW-1102 · P2 · S · Raccourcis de l'icône**
   Appui long : Suivi, Rechercher, Ce soir.
