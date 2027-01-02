@@ -89,6 +89,23 @@ test("le partage s'ouvre aux amis inscrits par le propriétaire, et à eux seuls
   await refuse(getDoc(doc(bob, "partage/alice")));
 });
 
+test("une demande acceptée ouvre la liste de son auteur, une demande fabriquée non", async () => {
+  const demande = (de, vers) => ({ fromUid: de, fromUsername: de, toUid: vers, toUsername: vers, status: "pending" });
+  const vraie = doc(alice, "friendRequests/alice_bob");
+  await setDoc(vraie, demande("alice", "bob"));
+  await refuse(getDoc(doc(bob, "partage/alice"))); // pas encore acceptée
+  await updateDoc(doc(bob, "friendRequests/alice_bob"), { status: "accepted" });
+  assert.equal((await getDoc(doc(bob, "partage/alice"))).exists(), true);
+  await deleteDoc(vraie);
+  await refuse(getDoc(doc(bob, "partage/alice")));
+
+  // Eve prend l'identifiant « alice_eve » pour une demande d'elle à Bob, que Bob accepte.
+  await setDoc(doc(eve, "friendRequests/alice_eve"), demande("eve", "bob"));
+  await updateDoc(doc(bob, "friendRequests/alice_eve"), { status: "accepted" });
+  await refuse(getDoc(doc(eve, "partage/alice")));
+  await deleteDoc(doc(eve, "friendRequests/alice_eve"));
+});
+
 test("un compte d'avant la séparation se prépare tout seul", async () => {
   const ancien = client("ancien");
   await setDoc(doc(ancien, "users/ancien"), { username: "ancien", listes: { aVoir: [] } });

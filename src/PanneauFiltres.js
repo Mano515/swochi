@@ -9,6 +9,7 @@
 
 import { useEffect, useState } from "react";
 import { IconeCroix } from "./Icones";
+import { useAbonnements } from "./abonnements";
 import { vibrer } from "./native";
 import {
   ANNEE_MIN, ANNEE_MAX, DUREE_MAX, NOTE_MAX,
@@ -42,6 +43,7 @@ function PanneauFiltres({ filtres, genres, mediaType = "movie", onAppliquer, onF
       const liste = b[champ];
       return {
         ...b,
+        ...(champ === "genres" ? { sansGenres: b.sansGenres.filter(v => v !== valeur) } : {}),
         [champ]: liste.includes(valeur) ? liste.filter(v => v !== valeur) : [...liste, valeur],
       };
     });
@@ -115,6 +117,22 @@ function PanneauFiltres({ filtres, genres, mediaType = "movie", onAppliquer, onF
                 >{g.name}</Pastille>
               ))}
             </div>
+            {brouillon.genres.length > 1 && (
+              <div role="group" aria-label="Combiner les genres" className="segments segments--discret" style={{ margin: "12px 0 0" }}>
+                <button type="button" aria-pressed={!brouillon.tousGenres} onClick={() => poser("tousGenres", false)}>Au moins un</button>
+                <button type="button" aria-pressed={brouillon.tousGenres} onClick={() => poser("tousGenres", true)}>Tous à la fois</button>
+              </div>
+            )}
+            <details className="fiche-plus" open={filtres.sansGenres.length > 0}>
+              <summary>Genres à masquer{brouillon.sansGenres.length > 0 && ` (${brouillon.sansGenres.length})`}</summary>
+              <div className="pastilles">
+                {genres.filter(g => !brouillon.genres.includes(String(g.id))).map(g => (
+                  <Pastille key={g.id} actif={brouillon.sansGenres.includes(String(g.id))} onClick={() => basculer("sansGenres", String(g.id))}>
+                    <span className="sr-only">Masquer </span>{g.name}
+                  </Pastille>
+                ))}
+              </div>
+            </details>
           </Section>
 
           <Section titre="Trier par">
@@ -232,6 +250,7 @@ function PanneauFiltres({ filtres, genres, mediaType = "movie", onAppliquer, onF
             compte={brouillon.plateformes.length}
           >
             <div className="pastilles">
+              <PastilleAbonnements choisies={brouillon.plateformes.map(Number)} onChange={ids => poser("plateformes", ids.map(String))} />
               {PLATEFORMES.map(pf => (
                 <Pastille
                   key={pf.id}
@@ -318,6 +337,14 @@ export function Section({ titre, aide, valeur, compte, children }) {
       {children}
     </section>
   );
+}
+
+/** Choisit d'un geste toutes les plateformes de la personne (réglées dans Profil). */
+export function PastilleAbonnements({ choisies, onChange }) {
+  const miens = useAbonnements();
+  if (!miens.length) return null;
+  const actif = miens.length === choisies.length && miens.every(id => choisies.includes(id));
+  return <Pastille actif={actif} onClick={() => { vibrer("leger"); onChange(actif ? [] : miens); }}>★ Mes abonnements</Pastille>;
 }
 
 export function Pastille({ actif, petite, onClick, children }) {

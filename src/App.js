@@ -33,7 +33,7 @@ import { fusionnerImport } from "./importDonnees";
 import { evenementsPourNotifications } from "./calendrierDonnees";
 import { majWidget, releverCoches, viderWidget } from "./widget";
 import { ecouterRappels, programmerRappels, rappelsActifs, rappelsDisponibles } from "./notifications";
-import { estNatif, useBoutonRetour, vibrer } from "./native";
+import { ecouterAdresses, estNatif, useBoutonRetour, vibrer } from "./native";
 import { ICONES_NAV, IconeSoleil, IconeLune, IconeCroix, IconeOeil, IconeCoeur, IconeRetour, IconeRecherche, IconeFleche } from "./Icones";
 import PanneauFiltres, { BoutonFiltres } from "./PanneauFiltres";
 import {
@@ -340,12 +340,14 @@ function App() {
     return false;
   }
 
-  const ouvrirAdresse = useCallback(({ onglet: vers, pseudo, titre }) => {
+  const ouvrirAdresse = useCallback(({ onglet: vers, pseudo, titre, recherche }) => {
+    if (recherche) setRechercheOuverte(true);
     if (vers) poserOnglet(vers);
     if (pseudo) setPseudoLien(pseudo);
     if (titre) chargerTitre(titre).then(setTitreLien, () => afficherToast("Ce titre n'a pas pu s'ouvrir. Vérifie ta connexion."));
   }, []);
-  useEffect(() => { if (depart.titre) ouvrirAdresse(depart); }, [depart, ouvrirAdresse]);
+  useEffect(() => { if (depart.titre || depart.recherche) ouvrirAdresse(depart); }, [depart, ouvrirAdresse]);
+  useEffect(() => ecouterAdresses(chemin => ouvrirAdresse(lireAdresse(chemin))), [ouvrirAdresse]);
   useAdresses({ onglet, titreOuvert: Boolean(titreLien), fermer: fermerPanneau, aller: setOnglet });
 
   useBoutonRetour(() => {
@@ -1000,6 +1002,7 @@ function App() {
       setUsernameInput={setUsernameInput}
       usernameError={usernameError}
       onConfirmer={handleChoisirUsername}
+      onQuitter={seDeconnecter}
     />
   );
 
@@ -1476,14 +1479,14 @@ function PromptInvite({ onSeConnecter, onFermer }) {
 }
 
 // Écran de choix du pseudo (1ère connexion)
-function EcranPseudo({ usernameInput, setUsernameInput, usernameError, onConfirmer }) {
+function EcranPseudo({ usernameInput, setUsernameInput, usernameError, onConfirmer, onQuitter }) {
   return (
     <div style={{ minHeight: "100vh", background: "var(--bg)", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", color: "var(--text)", padding: "20px" }}>
       <span style={{ marginBottom: "6px" }}><Logo hauteur={32} /></span>
       <p style={{ color: "var(--text-3)", marginBottom: "32px", fontSize: "var(--t-sm)" }}>Dernière étape ✨</p>
-      <div style={{
-        background: "var(--surface)", borderRadius: "var(--r-lg)", padding: "32px",
-        width: "100%", maxWidth: "300px", display: "flex", flexDirection: "column", gap: "16px",
+      <form onSubmit={e => { e.preventDefault(); onConfirmer(); }} style={{
+        background: "var(--surface)", borderRadius: "var(--r-lg)", padding: "28px 24px",
+        width: "100%", maxWidth: "340px", display: "flex", flexDirection: "column", gap: "16px",
         boxShadow: "var(--shadow-md)", border: "1px solid var(--border)",
       }}>
         <h2 style={{ margin: 0, fontSize: "var(--t-lg)", color: "var(--text)" }}>Choisis ton pseudo</h2>
@@ -1498,19 +1501,22 @@ function EcranPseudo({ usernameInput, setUsernameInput, usernameError, onConfirm
             placeholder="ex: cinemafan42"
             value={usernameInput}
             onChange={e => setUsernameInput(e.target.value)}
-            onKeyDown={e => e.key === "Enter" && onConfirmer()}
+            autoCapitalize="none"
+            autoCorrect="off"
+            autoComplete="username"
             style={inputStyle}
           />
         </div>
         {usernameError && (
           <p role="alert" style={{ color: "var(--red-txt)", fontSize: "var(--t-sm)", margin: 0 }}>{usernameError}</p>
         )}
-        <button onClick={onConfirmer} style={{
+        <button type="submit" style={{
           background: "var(--green)", color: "white", border: "none",
           borderRadius: "var(--r-pill)", padding: "14px", fontSize: "var(--t-md)",
           fontWeight: "700", cursor: "pointer", boxShadow: "0 4px 14px rgba(34,197,94,0.35)",
         }}>Confirmer</button>
-      </div>
+        <button type="button" className="suivi-btn" onClick={onQuitter}>Utiliser un autre compte</button>
+      </form>
     </div>
   );
 }

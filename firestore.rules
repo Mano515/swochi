@@ -33,9 +33,16 @@ service cloud.firestore {
 
     // ── Liste « À voir » partagée avec ses amis ───────────────────────────────
     // Le propriétaire tient lui-même la liste de ses amis dans users/{uid}.amis
+    // Sa propre demande, une fois acceptée, ouvre aussi l'accès sans attendre son retour dans l'appli.
+    // L'identifiant est libre : ce sont les champs qui prouvent que la demande vient bien de lui.
+    function aInviteEtEteAccepte(de, vers) {
+      let d = get(/databases/$(database)/documents/friendRequests/$(de + '_' + vers)).data;
+      return d.fromUid == de && d.toUid == vers && d.status == 'accepted';
+    }
     match /partage/{userId} {
       allow get: if request.auth != null
                  && (request.auth.uid == userId
+                     || aInviteEtEteAccepte(userId, request.auth.uid)
                      || request.auth.uid in get(/databases/$(database)/documents/users/$(userId)).data.get('amis', []));
       allow write: if request.auth != null
                    && request.auth.uid == userId;

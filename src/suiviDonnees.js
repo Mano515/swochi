@@ -183,6 +183,7 @@ export function fusionnerExtras(a, b) {
       for (const e of saisons(a.revus?.[s], b.revus?.[s])) res.revus[s][e] = unir(a.revus?.[s]?.[e], b.revus?.[s]?.[e]);
     }
   }
+  if (a.etat || b.etat) res.etat = a.etat ?? b.etat;
   if (a.revusLe || b.revusLe) res.revusLe = unir(a.revusLe, b.revusLe);
   return res;
 }

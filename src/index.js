@@ -3,8 +3,7 @@ import ReactDOM from 'react-dom/client';
 import './index.css';
 import App from './App';
 import { ThemeProvider } from './ThemeContext';
-import reportWebVitals from './reportWebVitals';
-import { masquerSplash } from './native';
+import { estNatif, masquerSplash } from './native';
 import ErrorBoundary from './ErrorBoundary';
 import { ecouterErreurs } from './Signaler';
 import { MotionConfig } from 'framer-motion';
@@ -31,7 +30,9 @@ root.render(
 // pour passer au SplashScreen React sans flash blanc entre les deux.
 requestAnimationFrame(() => requestAnimationFrame(masquerSplash));
 
-// If you want to start measuring performance in your app, pass a function
-// to log results (for example: reportWebVitals(console.log))
-// or send to an analytics endpoint. Learn more: https://bit.ly/CRA-vitals
-reportWebVitals();
+// Site utilisable sans réseau. L'application Android a déjà ses fichiers sur le téléphone.
+if (process.env.NODE_ENV === 'production' && !process.env.REACT_APP_EMULATEURS && !estNatif && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js').catch(e => console.warn('Mode hors ligne indisponible :', e));
+  });
+}

@@ -5,8 +5,8 @@
    partage/{uid}   { aVoir } : lisible par les seuls uids de users/{uid}.amis
    usernames/{p}   { uid }   : pour retrouver quelqu'un par son pseudo exact
 
-   Les amis sont inscrits par le propriétaire lui-même : les personnes qu'il
-   a invitées et celles dont il a accepté la demande.
+   Les amis sont inscrits par le propriétaire lui-même, une fois la demande acceptée
+   d'un côté ou de l'autre.
 ══════════════════════════════════════════════════ */
 
 import { collection, doc, getDoc, getDocsFromServer, query, setDoc, updateDoc, where, writeBatch } from "firebase/firestore";
@@ -111,7 +111,7 @@ export async function majAmis(uid, connus = null) {
     getDocsFromServer(query(demandes, where("toUid", "==", uid), where("status", "==", "accepted"))),
   ]);
   const amis = [...new Set([
-    ...envoyees.docs.map(d => d.data().toUid),
+    ...envoyees.docs.filter(d => d.data().status === "accepted").map(d => d.data().toUid),
     ...recues.docs.map(d => d.data().fromUid),
   ])].sort();
   if (connus && JSON.stringify([...connus].sort()) === JSON.stringify(amis)) return;

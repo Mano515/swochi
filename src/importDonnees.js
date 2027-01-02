@@ -68,7 +68,8 @@ export function alignerEpisodes(importes, saisonTmdb) {
   return { episodes: trouves, perdus: importes.length - trouves.length };
 }
 
-async function resoudreTitre(t, signal) {
+/** `t.ids.tmdb` suffit pour un titre associé à la main. */
+export async function resoudreTitre(t, signal) {
   const id = await trouverId(t, signal);
   const d = id && await tmdb(`${t.type}/${id}`, "&language=fr-FR", signal);
   if (!d) return null;
@@ -105,15 +106,17 @@ async function resoudreTitre(t, signal) {
   return { ...t, film, episodes, perdus, terminee };
 }
 
-/** Rend { trouves, introuvables, echecs }. */
-export async function resoudreTitres(titres, signal, surProgres) {
+/** Rend { trouves, introuvables, echecs }. `memoire` garde ce qui est déjà retrouvé (voir memoireImport). */
+export async function resoudreTitres(titres, signal, surProgres, memoire) {
   const trouves = [], introuvables = [], echecs = [];
   let suivant = 0, fait = 0;
   async function ouvrier() {
     while (suivant < titres.length && !signal?.aborted) {
       const t = titres[suivant++];
       try {
-        const r = await resoudreTitre(t, signal);
+        const connu = memoire?.lire(t);
+        const r = connu || await resoudreTitre(t, signal);
+        if (r && !connu) memoire?.noter(t, r);
         (r ? trouves : introuvables).push(r || t);
       } catch {
         if (signal?.aborted) return;
@@ -257,6 +260,7 @@ export function titresDeSauvegarde(s) {
         notes: assainirCarte(e?.notes, a => (AVIS.includes(a) ? a : undefined), c => c === "s" || estNumero(c)), // « s » : avis sur la saison
         revus: assainirCarte(e?.revus, garderDates),
         revusLe: garderDates(e?.revusLe),
+        etat: ["pause", "abandon"].includes(e?.etat) ? e.etat : undefined,
       }).filter(([, v]) => v));
       res.push({ type, titre: film.title, film, liste, vu: liste === "dejavu", aVoir: liste === "aVoir", date: estDate(e?.vuLe) ? e.vuLe : "", note: null, ids: {}, terminee: liste === "dejavu", ...(type === "tv" ? { episodes } : {}), extras: Object.keys(extras).length ? extras : null });
     }

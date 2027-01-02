@@ -27,6 +27,7 @@ function Login({ onLogin, onGuest, onFermer, asPage, inscription = false }) {
   const [password, setPassword] = useState("");
   const [isRegister, setIsRegister] = useState(inscription);
   const [error, setError]       = useState("");
+  const [visible, setVisible]   = useState(false);
   const [oubli, setOubli]       = useState(false);
   const [envoye, setEnvoye]     = useState(false);
   const [occupe, setOccupe]     = useState(false);
@@ -116,7 +117,7 @@ function Login({ onLogin, onGuest, onFermer, asPage, inscription = false }) {
       )}
 
       {/* Carte formulaire */}
-      <div style={{
+      <form noValidate onSubmit={e => { e.preventDefault(); handleSubmit(); }} style={{
         background: "var(--surface)", borderRadius: "var(--r-lg)",
         padding: "32px 28px", width: "100%", maxWidth: "340px",
         display: "flex", flexDirection: "column", gap: "16px",
@@ -124,7 +125,7 @@ function Login({ onLogin, onGuest, onFermer, asPage, inscription = false }) {
         position: "relative",
       }}>
         {isModal && (
-          <button onClick={onFermer} style={{
+          <button type="button" onClick={onFermer} style={{
             position: "absolute", top: "10px", right: "10px",
             background: "var(--surface-2)", border: "1px solid var(--border)",
             color: "var(--text-3)", borderRadius: "50%",
@@ -149,7 +150,6 @@ function Login({ onLogin, onGuest, onFermer, asPage, inscription = false }) {
             placeholder="exemple@mail.com"
             value={email}
             onChange={e => setEmail(e.target.value)}
-            onKeyDown={e => e.key === "Enter" && handleSubmit()}
             autoComplete="email"
             style={inputStyle}
           />
@@ -158,26 +158,28 @@ function Login({ onLogin, onGuest, onFermer, asPage, inscription = false }) {
         {/* Mot de passe */}
         {!oubli && <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
           <label htmlFor="login-password" style={labelStyle}>Mot de passe</label>
+          <div style={{ display: "flex", gap: "8px" }}>
           <input
             id="login-password"
-            type="password"
+            type={visible ? "text" : "password"}
             placeholder="••••••••"
             value={password}
             onChange={e => setPassword(e.target.value)}
-            onKeyDown={e => e.key === "Enter" && handleSubmit()}
             autoComplete={isRegister ? "new-password" : "current-password"}
-            style={inputStyle}
+            style={{ ...inputStyle, flex: 1, minWidth: 0 }}
           />
+          <button type="button" aria-pressed={visible} onClick={() => setVisible(v => !v)} style={{ ...lienStyle, alignSelf: "center" }}>{visible ? "Masquer" : "Afficher"}</button>
+          </div>
           {!isRegister && (
             <button type="button" onClick={() => { setOubli(true); setError(""); }} style={lienStyle}>Mot de passe oublié ?</button>
           )}
         </div>}
 
         {error && (
-          <p role="alert" style={{ color: "#ef4444", fontSize: "var(--t-sm)", margin: 0 }}>{error}</p>
+          <p role="alert" style={{ color: "var(--red-txt)", fontSize: "var(--t-sm)", margin: 0 }}>{error}</p>
         )}
 
-        {!envoye && <button onClick={handleSubmit} disabled={occupe} style={{
+        {!envoye && <button type="submit" disabled={occupe} style={{
           background: "var(--accent)", color: "white",
           border: "none", borderRadius: "var(--r-pill)",
           padding: "15px", fontSize: "var(--t-md)",
@@ -197,7 +199,7 @@ function Login({ onLogin, onGuest, onFermer, asPage, inscription = false }) {
           <div style={{ flex: 1, height: "1px", background: "var(--divider)" }} />
         </div>
 
-        <button onClick={handleGoogle} style={{
+        <button type="button" onClick={handleGoogle} style={{
           background: "#ffffff", color: "#1a1a1a",
           border: "1px solid rgba(0,0,0,0.12)", borderRadius: "var(--r-pill)",
           padding: "13px", fontSize: "var(--t-md)",
@@ -210,6 +212,7 @@ function Login({ onLogin, onGuest, onFermer, asPage, inscription = false }) {
         </button>
 
         <button
+          type="button"
           onClick={() => { setIsRegister(r => !r); setError(""); }}
           style={{
             background: "none", border: "1px solid var(--border-2)",
@@ -221,7 +224,7 @@ function Login({ onLogin, onGuest, onFermer, asPage, inscription = false }) {
           {isRegister ? "Déjà un compte ? Se connecter" : "Pas de compte ? S'inscrire"}
         </button>
         </>}
-      </div>
+      </form>
 
       {/* Mode invité — uniquement sur la page de démarrage */}
       {!isModal && (

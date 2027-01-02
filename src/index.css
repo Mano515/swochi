@@ -1432,3 +1432,11 @@ input[type="search"]::-webkit-search-cancel-button { display: none; }
 .personne-bio { margin: 0; color: var(--text); font-size: var(--t-sm); line-height: 1.6; white-space: pre-line; }
 .personne-bio--courte { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
 .bouton-partager { width: 100%; display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+.plateformes .plateforme-mienne { background: var(--accent-doux); border-color: rgb(var(--accent-rvb) / 0.5); color: var(--accent-txt); }
+.introuvables { padding: 0; list-style: none; }
+.introuvables li { padding: 10px 0; border-bottom: 1px solid var(--divider); }
+.introuvables li > p { margin: 0 0 6px; }
+.introuvables form { display: flex; gap: 8px; margin-bottom: 8px; }
+.introuvables input { flex: 1; min-width: 0; min-height: var(--touch); padding: 0 14px; background: var(--input-bg); border: 1px solid var(--input-border); border-radius: var(--r-sm); color: var(--text); font: inherit; }
+.introuvables li > .suivi-btn { display: block; width: 100%; margin-bottom: 6px; text-align: left; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

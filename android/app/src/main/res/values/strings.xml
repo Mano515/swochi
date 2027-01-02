@@ -4,4 +4,7 @@
     <string name="title_activity_main">Swochi</string>
     <string name="package_name">com.swochi.app</string>
     <string name="custom_url_scheme">com.swochi.app</string>
+    <string name="raccourci_suivi">Suivi</string>
+    <string name="raccourci_recherche">Rechercher</string>
+    <string name="raccourci_listes">Mes listes</string>
 </resources>

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="suivi" android:enabled="true" android:icon="@mipmap/ic_launcher" android:shortcutShortLabel="@string/raccourci_suivi">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="com.swochi.app" android:targetClass="com.swochi.app.MainActivity" android:data="https://swochi.vercel.app/suivi" />
+    </shortcut>
+    <shortcut android:shortcutId="recherche" android:enabled="true" android:icon="@mipmap/ic_launcher" android:shortcutShortLabel="@string/raccourci_recherche">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="com.swochi.app" android:targetClass="com.swochi.app.MainActivity" android:data="https://swochi.vercel.app/rechercher" />
+    </shortcut>
+    <shortcut android:shortcutId="listes" android:enabled="true" android:icon="@mipmap/ic_launcher" android:shortcutShortLabel="@string/raccourci_listes">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="com.swochi.app" android:targetClass="com.swochi.app.MainActivity" android:data="https://swochi.vercel.app/listes" />
+    </shortcut>
+</shortcuts>

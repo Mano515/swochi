@@ -165,6 +165,8 @@ export const PAYS = [
 
 export const FILTRES_DEFAUT = {
   genres:      [],
+  tousGenres:  false,                // vrai : tous les genres choisis, sinon au moins un
+  sansGenres:  [],                   // genres masqués
   prix:        [],                   // films uniquement : "oscars" | "cannes"
   annees:      [ANNEE_MIN, ANNEE_MAX],
   noteMin:     0,
@@ -179,7 +181,7 @@ export const FILTRES_DEFAUT = {
 
 /** Nombre de critères réellement posés (alimente le badge du bouton). */
 export function nbFiltresActifs(f, mediaType = "movie") {
-  let n = f.genres.length + f.pays.length + f.plateformes.length;
+  let n = f.genres.length + f.sansGenres.length + f.pays.length + f.plateformes.length;
   if (mediaType === "movie") {
     n += f.prix.length;
     if (f.duree[0] > 0 || f.duree[1] < DUREE_MAX) n += 1;
@@ -213,6 +215,8 @@ export function lireFiltres(mediaType = "movie") {
       annees:      Array.isArray(brut.annees)      ? brut.annees                 : FILTRES_DEFAUT.annees,
       duree:       Array.isArray(brut.duree)       ? brut.duree                  : FILTRES_DEFAUT.duree,
       genres:      Array.isArray(brut.genres)      ? brut.genres.map(String)     : [],
+      tousGenres:  brut.tousGenres === true,
+      sansGenres:  Array.isArray(brut.sansGenres)  ? brut.sansGenres.map(String) : [],
       pays:        Array.isArray(brut.pays)        ? brut.pays                   : [],
       prix:        Array.isArray(brut.prix)        ? brut.prix                   : [],
       plateformes: Array.isArray(brut.plateformes) ? brut.plateformes.map(String) : [],
@@ -259,7 +263,8 @@ export function paramsDiscover(f, page, cle, mediaType = "movie") {
     : (sortBy === "vote_average.desc" ? 500 : (f.noteMin > 0 ? 300 : 100));
   p.set("vote_count.gte", String(plancher));
 
-  if (f.genres.length) p.set("with_genres", f.genres.join("|"));
+  if (f.genres.length) p.set("with_genres", f.genres.join(f.tousGenres ? "," : "|"));
+  if (f.sansGenres.length) p.set("without_genres", f.sansGenres.join(","));
   if (f.pays.length)   p.set("with_origin_country", f.pays.join("|"));
   if (f.noteMin > 0)   p.set("vote_average.gte", String(f.noteMin));
 
@@ -350,7 +355,9 @@ export function correspond(film, f) {
   if (f.noteMin > 0 && (film.vote_average || 0) < f.noteMin) return false;
   if (f.duree[0] > 0 && (film.runtime || 0) < f.duree[0]) return false;
   if (f.duree[1] < DUREE_MAX && film.runtime > f.duree[1]) return false;
-  if (f.genres.length && !(film.genre_ids || []).some(g => f.genres.includes(String(g)))) return false;
+  const genres = (film.genre_ids || []).map(String);
+  if (f.genres.length && !f.genres[f.tousGenres ? "every" : "some"](g => genres.includes(g))) return false;
+  if (f.sansGenres.some(g => genres.includes(g))) return false;
   if (f.pays.length   && !(film.origin_country || []).some(c => f.pays.includes(c))) return false;
   if (f.plateformes.length && !(film.plateformes || []).some(p => f.plateformes.includes(String(p)))) return false;
   return true;

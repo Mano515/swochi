@@ -2,7 +2,9 @@
 
 import { useEffect, useRef, useState } from "react";
 import { connexionParMotDePasse, supprimerCompte } from "./compte";
+import AssocierTitre from "./AssocierTitre";
 import { assainirListesPerso, creerSauvegarde, resoudreTitres, resumer, titresDeSauvegarde } from "./importDonnees";
+import { oublierImport, ouvrirMemoireImport } from "./memoireImport";
 import { lireFichiers, ouvrirFichiers } from "./lectureImport";
 import { estNatif } from "./native";
 import { epinglerWidget } from "./widget";
@@ -67,11 +69,12 @@ function Import({ onImporter }) {
       }
       let dernier = 0;
       setEtape({ nom: "lecture", fait: 0, total: lus.titres.length });
+      const memoire = await ouvrirMemoireImport();
       const r = await resoudreTitres(lus.titres, signal, (fait, total) => {
         if (signal.aborted || Date.now() - dernier < 300) return;
         dernier = Date.now();
         setEtape({ nom: "lecture", fait, total });
-      });
+      }, memoire).finally(memoire.fermer);
       if (!signal.aborted) setEtape({ nom: "apercu", sources: lus.sources, ...r });
     } catch (e) {
       console.error("Import :", e);
@@ -106,6 +109,7 @@ function Import({ onImporter }) {
         <div role="status" className="filtre-etat">
           <span>{etape.total ? `Recherche des titres, ${etape.fait} sur ${etape.total}…` : "Lecture du fichier…"}</span>
           {etape.total > 0 && <span className="suivi-jauge" aria-hidden="true"><span style={{ width: `${(etape.fait / etape.total) * 100}%` }} /></span>}
+          {etape.total > 200 && <span>Tu peux fermer l'application : redonne le même fichier plus tard, la recherche reprendra où elle en était.</span>}
           <button type="button" className="suivi-btn" onClick={annuler}>Annuler</button>
         </div>
       )}
@@ -117,14 +121,18 @@ function Import({ onImporter }) {
           {etape.introuvables.length > 0 && (
             <details>
               <summary>{etape.introuvables.length} titre{s(etape.introuvables.length)} introuvable{s(etape.introuvables.length)}</summary>
-              <ul>{etape.introuvables.map((t, i) => <li key={i}>{t.titre || "Sans titre"}{t.annee ? ` (${t.annee})` : ""}</li>)}</ul>
+              <ul className="introuvables">{etape.introuvables.map(t => (
+                <AssocierTitre key={`${t.type} ${t.titre} ${t.annee}`} titre={t} onAssocie={trouve => setEtape(e => ({
+                  ...e, trouves: [...e.trouves, trouve], introuvables: e.introuvables.filter(x => x !== t),
+                }))} />
+              ))}</ul>
             </details>
           )}
           {etape.echecs.length > 0 && (
             <p role="alert">{etape.echecs.length} titre{s(etape.echecs.length)} non vérifié{s(etape.echecs.length)} à cause du réseau. <button type="button" className="suivi-btn" onClick={reessayer}>Réessayer</button></p>
           )}
           <div className="donnees-actions">
-            <button type="button" className="suivi-btn suivi-btn--plein" disabled={!etape.trouves.length && !etape.perso?.length} onClick={() => { onImporter(etape.trouves, etape.perso); setEtape({ nom: "fini", r }); }}>Importer</button>
+            <button type="button" className="suivi-btn suivi-btn--plein" disabled={!etape.trouves.length && !etape.perso?.length} onClick={() => { onImporter(etape.trouves, etape.perso); oublierImport(); setEtape({ nom: "fini", r }); }}>Importer</button>
             <button type="button" className="suivi-btn" onClick={annuler}>Annuler</button>
           </div>
         </>

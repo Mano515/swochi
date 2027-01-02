@@ -7,7 +7,7 @@ import { partagerLien, SITE } from "./partagerTexte";
 import { lirePartage, majAmis, retirerAmi, uidDuPseudo } from "./partage";
 import {
   collection, query, where, getDocsFromServer,
-  addDoc, updateDoc, deleteDoc, doc,
+  setDoc, updateDoc, deleteDoc, doc,
   serverTimestamp,
 } from "firebase/firestore";
 
@@ -255,7 +255,7 @@ function VueAjouter({ myUid, myUsername, onRetour, pseudoInitial = "" }) {
       if (sentDoc)     { etat = sentDoc.data().status     === "accepted" ? "ami" : "envoyée"; }
       if (receivedDoc) { etat = receivedDoc.data().status === "accepted" ? "ami" : "recue"; }
 
-      setResultat({ uid: cibleUid, username: cible, etat });
+      setResultat({ uid: cibleUid, username: cible, etat, demande: receivedDoc?.id });
     } catch (e) {
       console.error("Erreur recherche ami:", e?.code, e?.message);
       const etat = e?.code === "permission-denied" ? "permission" : "erreur";
@@ -270,7 +270,8 @@ function VueAjouter({ myUid, myUsername, onRetour, pseudoInitial = "" }) {
     setLoadingAction(true);
     setErreurEnvoi("");
     try {
-      await addDoc(collection(db, "friendRequests"), {
+      // Même identifiant pour la même paire : un doublon est refusé par les règles.
+      await setDoc(doc(db, "friendRequests", `${myUid}_${cibleUid}`), {
         fromUid:      myUid,
         fromUsername: myUsername,
         toUid:        cibleUid,
@@ -278,12 +279,24 @@ function VueAjouter({ myUid, myUsername, onRetour, pseudoInitial = "" }) {
         status:       "pending",
         createdAt:    serverTimestamp(),
       });
-      await majAmis(myUid).catch(e => console.error("Partage avec l'ami :", e)); // repris au prochain passage sur Amis
       setSuccès(true);
       setResultat(r => ({ ...r, etat: "envoyée" }));
     } catch (e) {
       console.error("Erreur envoi demande:", e);
       setErreurEnvoi("Impossible d'envoyer la demande, réessaie.");
+    }
+    setLoadingAction(false);
+  }
+
+  async function accepter() {
+    setLoadingAction(true);
+    try {
+      await updateDoc(doc(db, "friendRequests", resultat.demande), { status: "accepted" });
+      await majAmis(myUid).catch(e => console.error("Partage avec l'ami :", e)); // repris au prochain passage sur Amis
+      setResultat(r => ({ ...r, etat: "ami" }));
+    } catch (e) {
+      console.error("Demande acceptée :", e);
+      setErreurEnvoi("Impossible d'accepter pour l'instant. Réessaie.");
     }
     setLoadingAction(false);
   }
@@ -296,7 +309,7 @@ function VueAjouter({ myUid, myUsername, onRetour, pseudoInitial = "" }) {
       <div>
         <h3 style={{ margin: "0 0 4px", fontSize: "var(--t-lg)", color: "var(--text)" }}>Ajouter un ami</h3>
         <p style={{ color: "var(--text-3)", fontSize: "var(--t-sm)", margin: 0 }}>
-          Entre le pseudo de quelqu'un pour lui envoyer une demande
+          Entre son pseudo pour lui envoyer une demande. Vous verrez vos listes « À voir » une fois la demande acceptée.
         </p>
       </div>
 
@@ -392,8 +405,9 @@ function VueAjouter({ myUid, myUsername, onRetour, pseudoInitial = "" }) {
               <div>
                 <p style={{ margin: "0 0 2px", fontWeight: "700", color: "var(--text)" }}>@{resultat.username}</p>
                 <p style={{ margin: 0, color: "var(--blue-txt)", fontSize: "var(--t-sm)" }}>
-                  Cette personne t'a déjà envoyé une demande. Accepte-la dans tes demandes reçues.
+                  Cette personne t'a déjà envoyé une demande.
                 </p>
+                <button type="button" className="suivi-btn suivi-btn--plein" disabled={loadingAction} onClick={accepter} style={{ marginTop: "8px" }}>Accepter</button>
               </div>
             </div>
           )}

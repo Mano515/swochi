@@ -17,6 +17,7 @@ export function lireAdresse(chemin) {
     try { pseudo = decodeURIComponent(valeur).replace(/^@/, "").toLowerCase(); } catch { /* adresse abîmée */ }
     return /^[a-z0-9_]{1,40}$/.test(pseudo) ? { onglet: "match", pseudo } : { onglet: "match" };
   }
+  if (quoi === "rechercher") return { recherche: true };
   return Object.hasOwn(ECRANS, quoi) ? { onglet: ECRANS[quoi] } : {};
 }
 

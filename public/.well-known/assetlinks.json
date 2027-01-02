@@ -1,0 +1,14 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.swochi.app",
+      "sha256_cert_fingerprints": [
+        "0C:33:C3:17:EC:CD:F9:CE:5B:8F:8F:7D:D1:30:4C:0D:6F:00:D1:81:C2:AB:8C:23:DC:A2:38:76:86:80:25:EA"
+      ]
+    }
+  }
+]

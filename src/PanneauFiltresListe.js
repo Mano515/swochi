@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { IconeCroix, IconeRecherche } from "./Icones";
 import { vibrer } from "./native";
-import { Curseur, CurseurDouble, Pastille, RACCOURCIS_ANNEES, Section, formaterDuree } from "./PanneauFiltres";
+import { Curseur, CurseurDouble, Pastille, PastilleAbonnements, RACCOURCIS_ANNEES, Section, formaterDuree } from "./PanneauFiltres";
 import { ANNEE_MAX, ANNEE_MIN, DUREE_MAX, NOTE_MAX, PLATEFORMES, cleMedia } from "./filtres";
 import { FILTRES_LISTE_DEFAUT, compter, genresDe, nbFiltresListe } from "./metaListes";
 
@@ -67,6 +67,7 @@ export default function PanneauFiltresListe({
 
           <Section titre="Plateformes" aide="Inclus dans l'abonnement, en France." compte={filtres.plateformes.length}>
             <div className="pastilles">
+              <PastilleAbonnements choisies={filtres.plateformes} onChange={ids => poser("plateformes", ids)} />
               {PLATEFORMES.map(pf => (
                 <Pastille key={pf.id} actif={filtres.plateformes.includes(pf.id)} onClick={() => basculer("plateformes", pf.id)}>
                   <img src={`https://image.tmdb.org/t/p/w45${pf.logo}`} alt="" aria-hidden="true" className="pastille-logo" />

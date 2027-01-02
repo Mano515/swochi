@@ -18,6 +18,7 @@ import { createPortal } from "react-dom";
 import { IconeCroix, IconeFleche, IconePartage } from "./Icones";
 import { cleMedia, typeDe } from "./filtres";
 import { chargerDetailsMedia, chargerSaga, detailsDeRepli, lireDetailsCache } from "./detailsMedia";
+import { useAbonnements } from "./abonnements";
 import { adresseTitre } from "./adresses";
 import { partagerLien, SITE } from "./partagerTexte";
 import Personne from "./Personne";
@@ -199,13 +200,16 @@ const LogoPlateforme = ({ pf }) => pf.logo && (
   <img src={`https://image.tmdb.org/t/p/w45${pf.logo}`} alt="" decoding="async" />
 );
 
-function OuRegarder({ details: { plateformes, location, lienRegarder } }) {
+function OuRegarder({ details: { plateformes: toutes, location, lienRegarder } }) {
+  const miens = useAbonnements();
+  const aMoi = pf => miens.includes(pf.id);
+  const plateformes = [...toutes].sort((a, b) => aMoi(b) - aMoi(a));
   return (
     <section style={{ marginBottom: "20px" }}>
       <Label>OÙ REGARDER EN FRANCE</Label>
       {plateformes.length > 0 ? (
         <div className="plateformes">
-          {plateformes.map(pf => <span key={pf.id}><LogoPlateforme pf={pf} />{pf.nom}{pf.mention && ` (${pf.mention})`}</span>)}
+          {plateformes.map(pf => <span key={pf.id} className={aMoi(pf) ? "plateforme-mienne" : undefined}><LogoPlateforme pf={pf} />{pf.nom}{pf.mention && ` (${pf.mention})`}{aMoi(pf) && " ✓"}</span>)}
         </div>
       ) : (
         <p style={{ margin: 0, fontSize: "var(--t-sm)", color: "var(--text)" }}>

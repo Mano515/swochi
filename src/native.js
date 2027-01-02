@@ -96,6 +96,15 @@ export function useBoutonRetour(resoudre) {
   }, []);
 }
 
+/** Liens swochi.vercel.app et raccourcis de l'icône. `ouvrir` reçoit le chemin : « /film/27205 ». */
+export function ecouterAdresses(ouvrir) {
+  if (!estNatif) return undefined;
+  const lire = lien => { try { ouvrir(new URL(lien.url).pathname); } catch { /* pas une adresse */ } };
+  AppNatif.getLaunchUrl().then(lien => { if (lien?.url) lire(lien); }).catch(() => {});
+  const ecoute = AppNatif.addListener("appUrlOpen", lire);
+  return () => { ecoute.then(l => l.remove()); };
+}
+
 /* ── Retour haptique ──────────────────────────────────────────────────────────
    Le geste de swipe est le cœur de l'app : sans vibration, il reste "derrière
    la vitre". Les appels sont volontairement non attendus (fire-and-forget) —
