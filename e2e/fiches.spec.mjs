@@ -25,6 +25,17 @@ test("SW-402 : adresses des écrans et bouton retour du navigateur", async ({ br
   await page.reload();
   await expect(page.getByRole("heading", { level: 1, name: "Mes listes" })).toBeVisible();
 
+  // SW-606 : une note privée, gardée même si la fiche se ferme sans quitter le champ.
+  const ouvrirFiche = () => page.getByRole("button", { name: "Voir les détails de Inception" }).click();
+  await ouvrirFiche();
+  await page.getByRole("button", { name: "Ajouter une note" }).click();
+  await page.getByLabel("Ma note, visible par toi seul").fill("Conseillé par Paul");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.reload();
+  await ouvrirFiche();
+  await expect(page.getByLabel("Ma note, visible par toi seul")).toHaveValue("Conseillé par Paul");
+
   expect(appelsProd).toEqual([]);
   await contexte.close();
 });

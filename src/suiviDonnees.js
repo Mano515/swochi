@@ -12,6 +12,7 @@
      revus   : { "2": { "5": ["2026-12-31"] } }         visionnages suivants d'un épisode
      revusLe : ["2026-12-31"]                           visionnages suivants d'un film
      etat    : "pause" | "abandon"                      série En cours mise de côté ; cocher un épisode l'efface
+     memo    : "texte"                                  note privée sur le titre
    Ils restent si on décoche un épisode, mais ne comptent plus.
 
    La copie locale et l'envoi vers Firestore sont dans synchro.js.
@@ -24,6 +25,7 @@ import { fusionnerDistant, useSynchro } from "./synchro";
 export { fusionnerDistant };
 
 const TMDB_KEY = process.env.REACT_APP_TMDB_KEY;
+export const MEMO_MAX = 1000;
 const DUREE_CACHE_MS = 6 * 60 * 60 * 1000;
 
 // ─── Dates ────────────────────────────────────────────────────────────────────
@@ -184,6 +186,7 @@ export function fusionnerExtras(a, b) {
     }
   }
   if (a.etat || b.etat) res.etat = a.etat ?? b.etat;
+  if (a.memo || b.memo) res.memo = a.memo || b.memo;
   if (a.revusLe || b.revusLe) res.revusLe = unir(a.revusLe, b.revusLe);
   return res;
 }
@@ -225,6 +228,7 @@ export function useSuivi(uid, surErreur) {
     daterEpisode: (serie, saison, episode, date) => modifier(serie, b => ({
       vus: { ...(b.vus || {}), [saison]: { ...(b.vus?.[saison] || {}), [episode]: date } },
     })),
+    ecrireMemo: (film, texte) => modifier(film, () => ({ memo: texte.trim().slice(0, MEMO_MAX) })),
     changerEtat: (serie, etat) => modifier(serie, () => ({ etat })),
     daterFilm: (film, date) => modifier(film, () => ({ vuLe: date })),
     noter: (serie, saison, episode, avis) => modifier(serie, b => ({ notes: poser(b.notes, saison, episode, avis) })),

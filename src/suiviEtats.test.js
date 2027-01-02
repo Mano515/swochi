@@ -49,3 +49,11 @@ test('file : jamais plus que le maximum à la fois, un échec ne bloque pas la s
   expect(r.map(x => x.status)).toEqual(['fulfilled', 'rejected', 'fulfilled', 'fulfilled', 'fulfilled']);
   expect(pic).toBe(2);
 });
+
+test('SW-606 : la note privée survit à un export puis un import', () => {
+  const { creerSauvegarde, titresDeSauvegarde, fusionnerImport } = require('./importDonnees');
+  const film = { id: 9, title: 'Cube', poster_path: null, release_date: '1997', vote_average: 7 };
+  const s = creerSauvegarde('a', { aVoir: [film], enCours: [], dejavu: [], pasInteresse: [] }, { 'movie:9': { id: 9, type: 'movie', memo: 'Avec Paul', maj: 1 } });
+  const r = fusionnerImport({ aVoir: [], enCours: [], dejavu: [], pasInteresse: [] }, {}, titresDeSauvegarde(s));
+  expect(r.suivi['movie:9'].memo).toBe('Avec Paul');
+});

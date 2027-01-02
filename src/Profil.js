@@ -1,5 +1,6 @@
 import { cleMedia, typeDe } from "./filtres";
 import MesDonnees from "./MesDonnees";
+import Aide from "./Aide";
 import EtatSynchro from "./EtatSynchro";
 import Reglages from "./Reglages";
 
@@ -89,6 +90,7 @@ function Profil({ username, user, listes: listesBrut, genres = [], isGuest, onSe
         </div>
 
         <Reglages />
+        <Aide />
         <MesDonnees user={null} username={null} listes={listes} onImporter={onImporter} />
       </div>
     );
@@ -162,6 +164,7 @@ function Profil({ username, user, listes: listesBrut, genres = [], isGuest, onSe
       <PortraitCard portrait={portrait(filmsAimes, genres)} />
 
       <Reglages onSeDeconnecter={onSeDeconnecter} />
+      <Aide />
       <MesDonnees user={user} username={username} listes={listes} onImporter={onImporter} />
 
     </div>

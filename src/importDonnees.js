@@ -8,7 +8,7 @@
 
 import { AVIS_OPTIONS } from "./avis";
 import { cleMedia, compacterFilm, simplifier } from "./filtres";
-import { ajouterVus, chargerSaison, etatSerie, fusionnerExtras, poser } from "./suiviDonnees";
+import { MEMO_MAX, ajouterVus, chargerSaison, etatSerie, fusionnerExtras, poser } from "./suiviDonnees";
 
 const TMDB_KEY = process.env.REACT_APP_TMDB_KEY;
 const PARALLELE = 5;
@@ -261,6 +261,7 @@ export function titresDeSauvegarde(s) {
         revus: assainirCarte(e?.revus, garderDates),
         revusLe: garderDates(e?.revusLe),
         etat: ["pause", "abandon"].includes(e?.etat) ? e.etat : undefined,
+        memo: typeof e?.memo === "string" ? e.memo.slice(0, MEMO_MAX) : undefined,
       }).filter(([, v]) => v));
       res.push({ type, titre: film.title, film, liste, vu: liste === "dejavu", aVoir: liste === "aVoir", date: estDate(e?.vuLe) ? e.vuLe : "", note: null, ids: {}, terminee: liste === "dejavu", ...(type === "tv" ? { episodes } : {}), extras: Object.keys(extras).length ? extras : null });
     }

@@ -24,6 +24,7 @@ import { partagerLien, SITE } from "./partagerTexte";
 import Personne from "./Personne";
 import { RangeeTitres } from "./RangeeTitres";
 import { RangerDansListes } from "./listesPerso";
+import NotePerso from "./NotePerso";
 import SuiviEpisodes from "./SuiviEpisodes";
 import { plusAvance, useSuiviContexte } from "./suiviDonnees";
 
@@ -515,6 +516,7 @@ function FicheFilm({
   const titreVue = personne ? personne.nom : filmAffiche.title;
   const avecEpisodes = estTv && (suiviEpisodes || Boolean(haut));
   // Série pas commencée : de quoi décider d'abord, les épisodes ensuite.
+  const classe = Object.values(actionsTitres?.listes || {}).some(l => l.some(f => cleMedia(f) === cle));
   const commencee = Boolean(plusAvance(suivi?.entrees[cle]?.vus));
   const episodes = avecEpisodes && details && (
     <SuiviEpisodes key={cle} serie={filmAffiche} details={details} listes={actionsTitres?.listes} />
@@ -634,6 +636,7 @@ function FicheFilm({
             <>
               {commencee && episodes}
               <RangerDansListes key={`listes-${cle}`} film={filmAffiche} />
+              {suivi && classe && <NotePerso key={`note-${cle}`} film={filmAffiche} suivi={suivi} />}
 
               {details.trailerKey && (
                 <LecteurBandeAnnonce
