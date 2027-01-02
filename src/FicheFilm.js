@@ -15,11 +15,16 @@
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import ActionsTitre, { ActionsTitresContext } from "./ActionsTitre";
 import { createPortal } from "react-dom";
-import { IconeCroix } from "./Icones";
+import { IconeCroix, IconeFleche, IconePartage } from "./Icones";
 import { cleMedia, typeDe } from "./filtres";
-import { chargerDetailsMedia, detailsDeRepli, lireDetailsCache } from "./detailsMedia";
+import { chargerDetailsMedia, chargerSaga, detailsDeRepli, lireDetailsCache } from "./detailsMedia";
+import { adresseTitre } from "./adresses";
+import { partagerLien, SITE } from "./partagerTexte";
+import Personne from "./Personne";
+import { RangeeTitres } from "./RangeeTitres";
 import { RangerDansListes } from "./listesPerso";
 import SuiviEpisodes from "./SuiviEpisodes";
+import { plusAvance, useSuiviContexte } from "./suiviDonnees";
 
 /* Courbe « feuille iOS » : départ vif, arrivée très douce. */
 const EASE_OUVERTURE = "cubic-bezier(0.32, 0.72, 0, 1)";
@@ -190,6 +195,89 @@ function Squelette() {
   );
 }
 
+const LogoPlateforme = ({ pf }) => pf.logo && (
+  <img src={`https://image.tmdb.org/t/p/w45${pf.logo}`} alt="" decoding="async" />
+);
+
+function OuRegarder({ details: { plateformes, location, lienRegarder } }) {
+  return (
+    <section style={{ marginBottom: "20px" }}>
+      <Label>OÙ REGARDER EN FRANCE</Label>
+      {plateformes.length > 0 ? (
+        <div className="plateformes">
+          {plateformes.map(pf => <span key={pf.id}><LogoPlateforme pf={pf} />{pf.nom}{pf.mention && ` (${pf.mention})`}</span>)}
+        </div>
+      ) : (
+        <p style={{ margin: 0, fontSize: "var(--t-sm)", color: "var(--text)" }}>
+          {location.length ? "Seulement en location ou à l'achat." : "Pas dans un abonnement en France."}
+        </p>
+      )}
+      {location.length > 0 && (
+        <details className="fiche-plus">
+          <summary>Louer ou acheter ({location.length})</summary>
+          <div className="plateformes">{location.map(pf => <span key={pf.id}><LogoPlateforme pf={pf} />{pf.nom}</span>)}</div>
+        </details>
+      )}
+      {lienRegarder && (
+        <a className="lien-action" href={lienRegarder} target="_blank" rel="noopener noreferrer">Voir les offres (source : JustWatch) ↗</a>
+      )}
+    </section>
+  );
+}
+
+function Gens({ label, gens, onOuvrir, avecPhoto = false }) {
+  if (!gens.length) return null;
+  return (
+    <section style={{ marginBottom: "20px" }}>
+      <Label>{label}</Label>
+      <div className={avecPhoto ? "gens gens--photos" : "gens"}>
+        {gens.map(p => (
+          <button key={p.id || p.nom} type="button" disabled={!p.id} onClick={() => onOuvrir(p)}>
+            {avecPhoto && (p.photo
+              ? <img src={`https://image.tmdb.org/t/p/w185${p.photo}`} alt="" loading="lazy" decoding="async" />
+              : <span className="gens-initiale" aria-hidden="true">{p.nom[0]}</span>)}
+            <strong>{p.nom}</strong>
+            {avecPhoto && p.role && <small>{p.role}</small>}
+          </button>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function Saga({ saga, sauf, onOuvrir }) {
+  const [films, setFilms] = useState([]);
+  useEffect(() => {
+    let parti = false;
+    chargerSaga(saga.id).then(f => { if (!parti) setFilms(f); }, () => {}); // en plus : la fiche se lit sans
+    return () => { parti = true; };
+  }, [saga.id]);
+  if (films.length < 2) return null;
+  return (
+    <section style={{ marginBottom: "20px" }}>
+      <Label>{saga.nom.toUpperCase()}</Label>
+      <RangeeTitres titres={films.filter(f => cleMedia(f) !== sauf)} onOuvrir={onOuvrir} />
+    </section>
+  );
+}
+
+function BoutonPartager({ film }) {
+  const [etat, setEtat] = useState(null);
+  async function partager() {
+    try {
+      setEtat(await partagerLien({ titre: film.title, texte: `${film.title}, sur Swochi :`, url: SITE + adresseTitre({ id: film.id, mediaType: typeDe(film) }) }));
+    } catch { setEtat("echec"); }
+  }
+  return (
+    <>
+      <button type="button" className="suivi-btn bouton-partager" onClick={partager}><IconePartage taille={17} /> Partager ce titre</button>
+      <p role="status" style={{ margin: "8px 0 0", color: "var(--text)", fontSize: "var(--t-sm)", textAlign: "center" }}>
+        {etat === "copie" ? "Lien copié." : etat === "echec" ? "Partage impossible ici." : ""}
+      </p>
+    </>
+  );
+}
+
 // ─── Fiche ────────────────────────────────────────────────────────────────────
 
 function FicheFilm({
@@ -203,11 +291,16 @@ function FicheFilm({
   zIndex = 1200,
 }) {
   // Le titre affiché survit à `film = null` le temps de l'animation de sortie.
-  const [filmAffiche, setFilmAffiche] = useState(film || null);
-  const [details, setDetails] = useState(() => (film ? lireDetailsCache(film) : null));
-  const [loading, setLoading] = useState(false);
+  const [racine, setRacine] = useState(film || null);
+  // Titres et personnes ouverts depuis la fiche, par-dessus le titre de départ.
+  const [pile, setPile] = useState([]);
+  const haut = pile[pile.length - 1];
+  const filmAffiche = haut?.film || racine;
+  const personne = haut?.personne;
+  const [recu, setRecu] = useState(null); // { cle, details }
 
   const actionsTitres = useContext(ActionsTitresContext);
+  const suivi = useSuiviContexte();
   const feuilleRef   = useRef(null);
   const fondRef      = useRef(null);
   const corpsRef     = useRef(null);
@@ -226,8 +319,10 @@ function FicheFilm({
     dernierTrailer.current = lancerTrailer;
   }
 
-  const monte = Boolean(filmAffiche);
+  const monte = Boolean(racine);
   const cle = filmAffiche ? cleMedia(filmAffiche) : null;
+  const cleVue = personne ? `personne:${personne.id}` : cle;
+  const details = recu?.cle === cle ? recu.details : filmAffiche && lireDetailsCache(filmAffiche);
   const estTv = typeDe(filmAffiche) === "tv";
 
   const lancerFermeture = useCallback(apres => {
@@ -236,7 +331,8 @@ function FicheFilm({
     animerSortie(feuilleRef.current, fondRef.current);
     fermetureRef.current = setTimeout(() => {
       fermetureRef.current = null;
-      setFilmAffiche(null);
+      setRacine(null);
+      setPile([]);
       if (apres) apres();
     }, DUREE_FERMETURE);
   }, []);
@@ -246,13 +342,29 @@ function FicheFilm({
     lancerFermeture(() => onCloseRef.current?.());
   }, [lancerFermeture]);
 
+  const cleDemandee = film ? cleMedia(film) : null;
+  useEffect(() => { if (cleDemandee) setPile([]); }, [cleDemandee]);
+
+  const defilementRef = useRef(0);
+  const empiler = vue => setPile(p => [...p, { ...vue, retourA: corpsRef.current?.scrollTop || 0 }]);
+  const ouvrirTitre = f => empiler({ film: f });
+  const ouvrirPersonne = p => empiler({ personne: p });
+  const depiler = useCallback(() => setPile(p => {
+    defilementRef.current = p[p.length - 1]?.retourA || 0;
+    return p.slice(0, -1);
+  }), []);
+  useLayoutEffect(() => {
+    if (corpsRef.current) corpsRef.current.scrollTop = defilementRef.current;
+    defilementRef.current = 0;
+  }, [cleVue]);
+
   // Suit la prop `film` : ouverture, changement de titre, ou fermeture demandée par le parent.
   useEffect(() => {
     if (film) {
       if (fermetureRef.current) { clearTimeout(fermetureRef.current); fermetureRef.current = null; }
       const reouvrir = fermantRef.current && feuilleRef.current;
       fermantRef.current = false;
-      setFilmAffiche(film);
+      setRacine(film);
       if (reouvrir) animerOuverture(feuilleRef.current, fondRef.current);
     } else if (!fermantRef.current && feuilleRef.current) {
       lancerFermeture(null);
@@ -273,35 +385,26 @@ function FicheFilm({
   // Bouton retour Android et touche Échap
   useEffect(() => {
     if (!film) return undefined;
-    const retour = () => { fermer(); return true; };
+    const reculer = pile.length ? depiler : fermer;
+    const retour = () => { reculer(); return true; };
     if (retourEnfantRef) retourEnfantRef.current = retour;
-    const onTouche = e => { if (e.key === "Escape") fermer(); };
+    const onTouche = e => { if (e.key === "Escape") reculer(); };
     window.addEventListener("keydown", onTouche);
     return () => {
       window.removeEventListener("keydown", onTouche);
       if (retourEnfantRef?.current === retour) retourEnfantRef.current = null;
     };
-  }, [film, fermer, retourEnfantRef]);
+  }, [film, fermer, depiler, pile.length, retourEnfantRef]);
 
   // Détails : cache instantané si la carte les a préchargés, sinon squelette.
   useEffect(() => {
     if (!filmAffiche) return undefined;
-    if (corpsRef.current) corpsRef.current.scrollTop = 0;
-    const enCache = lireDetailsCache(filmAffiche);
-    if (enCache) { setDetails(enCache); setLoading(false); return undefined; }
+    if (personne) return undefined;
     let annule = false;
-    setDetails(null);
-    setLoading(true);
-    chargerDetailsMedia(filmAffiche)
-      .then(d => { if (!annule) { setDetails(d); setLoading(false); } })
-      .catch(() => {
-        if (!annule) {
-          setDetails(detailsDeRepli(filmAffiche, "Impossible de charger les informations."));
-          setLoading(false);
-        }
-      });
+    const poser = d => { if (!annule) setRecu({ cle, details: d }); };
+    chargerDetailsMedia(filmAffiche).then(poser, () => poser(detailsDeRepli(filmAffiche, "Impossible de charger les informations.")));
     return () => { annule = true; };
-  }, [cle]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [cleVue]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Glisser vers le bas pour fermer : suit le doigt au pixel près, depuis
   // l'en-tête ou depuis le contenu quand il est défilé tout en haut.
@@ -400,11 +503,18 @@ function FicheFilm({
 
   if (!filmAffiche) return null;
 
-  const actionsAffiche = film ? actions : dernieresActions.current;
+  const actionsAffiche = haut ? null : film ? actions : dernieresActions.current;
   // Sans gestes propres à l'écran, la fiche offre ceux de Mes listes.
-  const piedAffiche = (film ? pied : dernierPied.current)
+  const piedAffiche = (!haut && (film ? pied : dernierPied.current))
     || (!actionsAffiche && actionsTitres && <ActionsTitre film={filmAffiche} />);
-  const autoTrailer    = film ? lancerTrailer : dernierTrailer.current;
+  const autoTrailer    = !haut && (film ? lancerTrailer : dernierTrailer.current);
+  const titreVue = personne ? personne.nom : filmAffiche.title;
+  const avecEpisodes = estTv && (suiviEpisodes || Boolean(haut));
+  // Série pas commencée : de quoi décider d'abord, les épisodes ensuite.
+  const commencee = Boolean(plusAvance(suivi?.entrees[cle]?.vus));
+  const episodes = avecEpisodes && details && (
+    <SuiviEpisodes key={cle} serie={filmAffiche} details={details} listes={actionsTitres?.listes} />
+  );
 
   const panneau = (
     <>
@@ -423,10 +533,10 @@ function FicheFilm({
 
       <div
         ref={feuilleRef}
-        id={`details-${cle}`}
+        id={`details-${cleVue}`}
         role="dialog"
         aria-modal="true"
-        aria-label={`Détails de ${filmAffiche.title}`}
+        aria-label={personne ? personne.nom : `Détails de ${filmAffiche.title}`}
         onClick={e => e.stopPropagation()}
         style={{
           position: "fixed",
@@ -455,15 +565,20 @@ function FicheFilm({
 
           <div style={{
             display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px",
-            padding: "0 16px 14px 20px", borderBottom: "1px solid var(--divider)",
+            padding: haut ? "0 16px 14px 8px" : "0 16px 14px 20px", borderBottom: "1px solid var(--divider)",
           }}>
-            <div style={{ minWidth: 0 }}>
+            {haut && (
+              <button type="button" className="fiche-retour" onClick={depiler} aria-label="Retour à la fiche précédente">
+                <IconeFleche vers="gauche" taille={20} />
+              </button>
+            )}
+            <div style={{ minWidth: 0, flex: 1 }}>
               <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
                 <p style={{
                   margin: 0, fontSize: "var(--t-lg)", fontWeight: "700", color: "var(--text)",
                   lineHeight: 1.25,
-                }}>{filmAffiche.title}</p>
-                {estTv && (
+                }}>{titreVue}</p>
+                {estTv && !personne && (
                   <span style={{
                     background: "var(--accent-doux)", color: "var(--accent-txt)",
                     borderRadius: "var(--r-pill)", padding: "2px 9px",
@@ -471,7 +586,7 @@ function FicheFilm({
                   }}>SÉRIE</span>
                 )}
               </div>
-              {(details?.annee || filmAffiche.release_date) && (
+              {!personne && (details?.annee || filmAffiche.release_date) && (
                 <p style={{ margin: "2px 0 0", fontSize: "var(--t-sm)", color: "var(--text-3)" }}>
                   {details?.annee || filmAffiche.release_date.slice(0, 4)}
                 </p>
@@ -506,16 +621,16 @@ function FicheFilm({
             WebkitOverflowScrolling: "touch",
           }}
         >
+          {personne ? <Personne key={personne.id} id={personne.id} onOuvrir={ouvrirTitre} /> : <>
           {piedAffiche && <div style={{ marginBottom: "20px" }}>{piedAffiche}</div>}
 
-          {loading || !details ? (
+          {!details ? (
             <Squelette />
           ) : (
             <>
-              {suiviEpisodes && estTv && <SuiviEpisodes key={cle} serie={filmAffiche} details={details} listes={actionsTitres?.listes} />}
+              {commencee && episodes}
               <RangerDansListes key={`listes-${cle}`} film={filmAffiche} />
 
-              {/* Bande-annonce en tête : c'est ce qu'on veut voir en premier */}
               {details.trailerKey && (
                 <LecteurBandeAnnonce
                   trailerKey={details.trailerKey}
@@ -541,53 +656,32 @@ function FicheFilm({
                 ))}
               </div>
 
-              {/* Plateformes de streaming en France */}
-              <div style={{ marginBottom: "20px" }}>
-                <Label>OÙ REGARDER EN FRANCE</Label>
-                {details.plateformes.length > 0 ? (
-                  <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
-                    {details.plateformes.map(pf => (
-                      <span key={pf.id} style={{
-                        display: "inline-flex", alignItems: "center", gap: "7px",
-                        background: "var(--surface-2)", border: "1px solid var(--border)",
-                        borderRadius: "var(--r-pill)", padding: "5px 12px 5px 6px",
-                        fontSize: "var(--t-xs)", fontWeight: "600", color: "var(--text-2)",
-                      }}>
-                        {pf.logo && (
-                          <img
-                            src={`https://image.tmdb.org/t/p/w45${pf.logo}`}
-                            alt=""
-                            aria-hidden="true"
-                            decoding="async"
-                            style={{ width: "22px", height: "22px", borderRadius: "6px", objectFit: "cover", display: "block" }}
-                          />
-                        )}
-                        {pf.nom}{pf.mention && ` (${pf.mention})`}
-                      </span>
-                    ))}
-                  </div>
-                ) : (
-                  <p style={{ margin: 0, fontSize: "var(--t-xs)", color: "var(--text-3)" }}>
-                    {details.aLocationOuAchat
-                      ? "Disponible uniquement en location ou à l'achat en France."
-                      : "Non inclus dans un abonnement streaming en France."}
-                  </p>
-                )}
-              </div>
-
-              <Section label="GENRES" value={details.genres} />
+              <OuRegarder details={details} />
 
               <div style={{ marginBottom: "20px" }}>
-                <Label>SYNOPSIS</Label>
-                <p style={{ margin: 0, fontSize: "var(--t-sm)", lineHeight: "1.65", color: "var(--text-2)" }}>
+                <Label>{details.synopsisAnglais ? "SYNOPSIS (EN ANGLAIS)" : "SYNOPSIS"}</Label>
+                <p lang={details.synopsisAnglais ? "en" : undefined} style={{ margin: 0, fontSize: "var(--t-sm)", lineHeight: "1.65", color: "var(--text-2)" }}>
                   {details.synopsis}
                 </p>
               </div>
 
-              <Section label={estTv ? "CRÉATION" : "RÉALISATEUR"} value={details.realisateur} />
-              <Section label="ACTEURS" value={details.acteurs} />
+              {!commencee && episodes}
+
+              <Section label="GENRES" value={details.genres} />
+              <Gens label={estTv ? "CRÉATION" : details.direction.length > 1 ? "RÉALISATION" : "RÉALISATEUR"} gens={details.direction} onOuvrir={ouvrirPersonne} />
+              <Gens label="DISTRIBUTION" gens={details.distribution} onOuvrir={ouvrirPersonne} avecPhoto />
+              <Section label="TITRE ORIGINAL" value={details.titreOriginal} />
+              {details.saga && <Saga key={details.saga.id} saga={details.saga} sauf={cle} onOuvrir={ouvrirTitre} />}
+              {details.proches.length > 0 && (
+                <section style={{ marginBottom: "20px" }}>
+                  <Label>DANS LE MÊME ESPRIT</Label>
+                  <RangeeTitres titres={details.proches} onOuvrir={ouvrirTitre} />
+                </section>
+              )}
+              <BoutonPartager key={`partage-${cle}`} film={filmAffiche} />
             </>
           )}
+          </>}
         </div>
 
         {/* Décision sans quitter la fiche (depuis Découvrir) */}

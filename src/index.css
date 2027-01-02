@@ -1398,3 +1398,37 @@ div.recherche-erreur:empty { padding: 1px; }
 .geste--cours { background: #b45309; }
 .geste--oui { background: #15803d; }
 input[type="search"]::-webkit-search-cancel-button { display: none; }
+
+/* ── Fiche : gens, affiches, plateformes ──────────── */
+.fiche-retour { width: var(--touch); height: var(--touch); flex-shrink: 0; display: flex; align-items: center; justify-content: center; padding: 0; background: none; border: 0; color: var(--text); cursor: pointer; }
+.lien-action { display: inline-flex; align-items: center; min-height: var(--touch); padding: 0; background: none; border: 0; color: var(--accent-txt); font: inherit; font-size: var(--t-sm); font-weight: 700; text-decoration: none; cursor: pointer; }
+.plateformes { display: flex; flex-wrap: wrap; gap: 8px; }
+.plateformes span { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 5px 13px 5px 6px; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r-pill); color: var(--text); font-size: var(--t-sm); font-weight: 600; }
+.plateformes img { width: 24px; height: 24px; border-radius: 6px; object-fit: cover; }
+.fiche-plus summary { min-height: var(--touch); display: flex; align-items: center; color: var(--text); font-size: var(--t-sm); font-weight: 700; cursor: pointer; }
+.fiche-plus summary::after { content: "▾"; margin-left: 8px; }
+.gens { display: flex; flex-wrap: wrap; gap: 8px; }
+.gens button { min-height: 44px; padding: 0 16px; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r-pill); color: var(--text); font: inherit; font-size: var(--t-sm); cursor: pointer; }
+.gens button:disabled { cursor: default; }
+.gens strong { font-weight: 600; }
+.gens--photos, .affiches:not(.affiches--grille) { display: flex; flex-wrap: nowrap; gap: 12px; overflow-x: auto; margin: 0 -20px; padding: 0 20px 4px; scrollbar-width: none; overscroll-behavior-x: contain; }
+.gens--photos::-webkit-scrollbar, .affiches::-webkit-scrollbar { display: none; }
+.gens--photos button { width: 92px; flex-shrink: 0; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 3px; padding: 0; background: none; border: 0; text-align: center; line-height: 1.25; font-size: var(--t-2xs); }
+.gens--photos img, .gens-initiale { width: 76px; height: 76px; margin-bottom: 4px; border-radius: 50%; object-fit: cover; background: var(--surface-3); }
+.gens-initiale { display: flex; align-items: center; justify-content: center; font-size: var(--t-xl); font-weight: 700; }
+.gens--photos small { color: var(--text-2); font-size: var(--t-2xs); }
+.affiches { list-style: none; }
+.affiches--grille { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 14px 12px; margin: 16px 0; padding: 0; }
+.affiches:not(.affiches--grille) li { width: 108px; flex-shrink: 0; }
+.affiches button { position: relative; width: 100%; display: flex; flex-direction: column; gap: 4px; padding: 0; background: none; border: 0; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.affiches img, .affiche-vide { width: 100%; aspect-ratio: 2 / 3; object-fit: cover; border-radius: var(--r-sm); background: var(--surface-3); }
+.affiche-vide { display: flex; align-items: center; justify-content: center; font-size: var(--t-2xl); }
+.affiche-rang { position: absolute; top: 6px; right: 6px; width: 28px; height: 28px; display: flex; align-items: center; justify-content: center; border-radius: 50%; background: var(--surface); box-shadow: var(--shadow-md); }
+.affiche-titre { font-size: var(--t-2xs); font-weight: 600; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.affiches small { font-size: var(--t-2xs); color: var(--text-2); }
+.personne-tete { display: flex; gap: 16px; margin-bottom: 14px; color: var(--text); font-size: var(--t-sm); line-height: 1.5; }
+.personne-tete img { width: 92px; aspect-ratio: 2 / 3; object-fit: cover; border-radius: var(--r-sm); }
+.personne-tete p { margin: 0 0 6px; }
+.personne-bio { margin: 0; color: var(--text); font-size: var(--t-sm); line-height: 1.6; white-space: pre-line; }
+.personne-bio--courte { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.bouton-partager { width: 100%; display: inline-flex; align-items: center; justify-content: center; gap: 8px; }

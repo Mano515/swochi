@@ -1,6 +1,6 @@
 /* Informations TMDB d'un film ou d'une série : un seul appel, mis en cache. */
 
-import { cleMedia, typeDe } from "./filtres";
+import { cleMedia, normaliserMedia, typeDe } from "./filtres";
 
 const TMDB_KEY = process.env.REACT_APP_TMDB_KEY;
 const cacheDetails = new Map();
@@ -35,11 +35,12 @@ export function detailsDeRepli(film, synopsis) {
     statut: null,
     note: film.vote_average > 0 ? film.vote_average.toFixed(1) : null,
     annee: film.release_date?.slice(0, 4) || null,
-    realisateur: null,
-    acteurs: null,
+    direction: [],
+    distribution: [],
+    proches: [],
     trailerKey: null,
     plateformes: [],
-    aLocationOuAchat: false,
+    location: [],
   };
 }
 
@@ -62,19 +63,59 @@ export function regrouperPlateformes(offres = []) {
   return [...parNom.values()].map(({ sansPub, pub, ...p }) => ({ ...p, mention: !pub ? "" : sansPub ? "aussi avec pub" : "avec pub" }));
 }
 
+/** Sans doublon ni titre sans affiche. */
+function affichables(titres) {
+  const vus = new Set();
+  return titres.filter(t => t?.poster_path && t.title && !vus.has(cleMedia(t)) && vus.add(cleMedia(t)));
+}
+
+async function lireTmdb(chemin) {
+  const r = await fetch(`https://api.themoviedb.org/3/${chemin}${chemin.includes("?") ? "&" : "?"}api_key=${TMDB_KEY}&language=fr-FR`);
+  if (!r.ok) throw new Error(`TMDB ${r.status}`);
+  return r.json();
+}
+
+const EMISSIONS = new Set([10763, 10764, 10767]); // journal, téléréalité, plateau : pas des rôles
+
+/** Une personne et ses titres, du plus connu au moins connu. */
+export async function chargerPersonne(id) {
+  const p = await lireTmdb(`person/${id}?append_to_response=combined_credits`);
+  const ranger = liste => affichables([...(liste || [])]
+    .sort((a, b) => (b.vote_count || 0) - (a.vote_count || 0))
+    .map(t => normaliserMedia(t, t.media_type)));
+  const realisation = ranger(p.combined_credits?.crew?.filter(c => c.job === "Director" || c.job === "Creator"));
+  const roles = ranger(p.combined_credits?.cast?.filter(c => !(c.genre_ids || []).some(g => EMISSIONS.has(g))));
+  return {
+    nom: p.name, photo: p.profile_path, bio: p.biography || "", naissance: p.birthday, deces: p.deathday, lieu: p.place_of_birth,
+    realisation, roles,
+    metier: realisation.length && (p.known_for_department === "Directing" || !roles.length) ? "realisation" : "roles",
+  };
+}
+
+/** Les films d'une saga, dans l'ordre de sortie. */
+export async function chargerSaga(id) {
+  const d = await lireTmdb(`collection/${id}`);
+  return affichables((d.parts || []).map(t => normaliserMedia(t, "movie")))
+    .sort((a, b) => (a.release_date || "9").localeCompare(b.release_date || "9"));
+}
+
+/** Titre complet à partir d'une adresse (/film/27205). */
+export const chargerTitre = async ({ id, mediaType }) => normaliserMedia(await lireTmdb(`${mediaType}/${id}`), mediaType);
+
 async function telechargerDetails(film) {
   const mediaType = typeDe(film);
   const res = await fetch(
-    `https://api.themoviedb.org/3/${mediaType}/${film.id}?api_key=${TMDB_KEY}&language=fr-FR&append_to_response=credits,videos,watch/providers`
+    `https://api.themoviedb.org/3/${mediaType}/${film.id}?api_key=${TMDB_KEY}&language=fr-FR&append_to_response=credits,videos,watch/providers,recommendations`
   );
   if (!res.ok) throw new Error(`TMDB ${res.status}`);
   const d = await res.json();
 
   const estTv = mediaType === "tv";
-  const createurs = estTv
-    ? (d.created_by || []).map(c => c.name).filter(Boolean).join(", ") || null
-    : d.credits?.crew?.find(p => p.job === "Director")?.name || null;
-  const actors = d.credits?.cast?.slice(0, 5).map(a => a.name).join(", ") || null;
+  const personnes = liste => {
+    const vus = new Set();
+    return (liste || []).filter(p => p?.name && !vus.has(p.name) && vus.add(p.name))
+      .map(p => ({ id: p.id, nom: p.name, role: p.character || "", photo: p.profile_path || null }));
+  };
 
   const choisirVideo = liste =>
     liste?.find(v => v.type === "Trailer" && v.site === "YouTube")?.key ||
@@ -83,21 +124,26 @@ async function telechargerDetails(film) {
     null;
 
   let trailerKey = choisirVideo(d.videos?.results);
-  if (!trailerKey) {
+  let synopsisAnglais = null;
+  if (!trailerKey || !d.overview) {
     try {
       const enRes = await fetch(
-        `https://api.themoviedb.org/3/${mediaType}/${film.id}/videos?api_key=${TMDB_KEY}&language=en-US`
+        `https://api.themoviedb.org/3/${mediaType}/${film.id}?api_key=${TMDB_KEY}&language=en-US&append_to_response=videos`
       );
-      if (enRes.ok) trailerKey = choisirVideo((await enRes.json()).results);
+      if (enRes.ok) {
+        const en = await enRes.json();
+        trailerKey = trailerKey || choisirVideo(en.videos?.results);
+        if (!d.overview) synopsisAnglais = en.overview || null;
+      }
     } catch {
-      // Pas bloquant si la bande-annonce EN échoue
+      // Pas bloquant : ni bande-annonce ni synopsis anglais
     }
   }
 
   const fr = d["watch/providers"]?.results?.FR || {};
   const plateformes = regrouperPlateformes(fr.flatrate);
 
-  const aLocationOuAchat = Boolean((fr.rent && fr.rent.length) || (fr.buy && fr.buy.length));
+  const location = regrouperPlateformes([...(fr.rent || []), ...(fr.buy || [])]);
 
   const debutAnnee = (estTv ? d.first_air_date : d.release_date)?.slice(0, 4) || null;
   const finAnnee = estTv && d.status === "Ended" ? d.last_air_date?.slice(0, 4) : null;
@@ -114,18 +160,24 @@ async function telechargerDetails(film) {
 
   return {
     estTv,
-    synopsis: d.overview || "Aucun synopsis disponible.",
+    titre: d.title || d.name || film.title,
+    titreOriginal: [d.original_title, d.original_name].find(t => t && t !== (d.title || d.name)) || null,
+    synopsis: d.overview || synopsisAnglais || "Aucun synopsis disponible.",
+    synopsisAnglais: Boolean(synopsisAnglais),
     genres: d.genres?.map(g => g.name).join(", ") || null,
     duree: estTv ? epDuree : formatDuree(d.runtime),
     saisons: saisonsLabel,
     statut: estTv ? (STATUTS_FR[d.status] || null) : null,
     note: d.vote_average > 0 ? d.vote_average.toFixed(1) : null,
     annee: anneeLabel,
-    realisateur: createurs,
-    acteurs: actors,
+    direction: personnes(estTv ? d.created_by : d.credits?.crew?.filter(p => p.job === "Director")),
+    distribution: personnes(d.credits?.cast).slice(0, 15),
+    saga: d.belongs_to_collection ? { id: d.belongs_to_collection.id, nom: d.belongs_to_collection.name } : null,
+    proches: affichables((d.recommendations?.results || []).map(r => normaliserMedia(r, mediaType))).slice(0, 15),
     trailerKey,
     plateformes,
-    aLocationOuAchat,
+    location,
+    lienRegarder: /^https:\/\//.test(fr.link || "") ? fr.link : null,
     saisonsListe: estTv
       ? (d.seasons || [])
           .map(s => ({

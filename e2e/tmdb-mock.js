@@ -145,9 +145,20 @@ function repondreTmdb(urlStr) {
     return {
       ...f,
       genres: f.genre_ids.map(id => GENRES_FILM.find(g => g.id === id)).filter(Boolean),
-      credits: { crew: [{ job: "Director", name: f.director }], cast: [{ name: "Acteur Test" }] },
+      credits: { crew: [{ job: "Director", id: 525, name: f.director }], cast: [{ id: 6193, name: "Acteur Test", character: "Cobb", profile_path: "/a.jpg" }] },
       videos: { results: [] },
-      "watch/providers": { results: { FR: { flatrate: f.providers } } },
+      recommendations: { results: FILMS_CATALOGUE.filter(x => x !== f) },
+      "watch/providers": { results: { FR: {
+        flatrate: f.providers, rent: [{ provider_id: 2, provider_name: "Apple TV", logo_path: "/a.png" }],
+        link: `https://www.themoviedb.org/movie/${f.id}/watch?locale=FR`,
+      } } },
+    };
+  }
+
+  if (/^person\/\d+$/.test(p)) {
+    return {
+      name: "Christopher Nolan", birthday: "1970-07-30", place_of_birth: "Londres", biography: "Réalisateur britannique.", known_for_department: "Directing",
+      combined_credits: { cast: [], crew: FILMS_CATALOGUE.filter(f => f.director === "Christopher Nolan").map(f => ({ ...f, job: "Director", media_type: "movie" })) },
     };
   }
 

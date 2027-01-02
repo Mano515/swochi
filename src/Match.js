@@ -3,7 +3,7 @@ import { IconeAmis, IconeBoite, IconeCadenas, IconeCoche, IconeCopier, IconeCroi
 import { cleMedia, typeDe } from "./filtres";
 import FicheFilm from "./FicheFilm";
 import { db } from "./firebase";
-import { estNatif } from "./native";
+import { partagerLien, SITE } from "./partagerTexte";
 import { lirePartage, majAmis, retirerAmi, uidDuPseudo } from "./partage";
 import {
   collection, query, where, getDocsFromServer,
@@ -217,8 +217,8 @@ function VueAmis({ amis, erreur, demandesRecues, erreurDemande, username, onComp
 
 // ─── Vue : ajouter un ami ─────────────────────────────────────────────────────
 
-function VueAjouter({ myUid, myUsername, onRetour }) {
-  const [pseudo, setPseudo]               = useState("");
+function VueAjouter({ myUid, myUsername, onRetour, pseudoInitial = "" }) {
+  const [pseudo, setPseudo]               = useState(pseudoInitial);
   const [resultat, setResultat]           = useState(null);
   const [loading, setLoading]             = useState(false);
   const [loadingAction, setLoadingAction] = useState(false);
@@ -263,6 +263,8 @@ function VueAjouter({ myUid, myUsername, onRetour }) {
     }
     setLoading(false);
   }
+
+  useEffect(() => { if (pseudoInitial) chercher(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function envoyerDemande(cibleUid, cibleUsername) {
     setLoadingAction(true);
@@ -670,8 +672,9 @@ function VueComparer({ ami, listesUser, onRetour, retourEnfantRef }) {
 
 // ─── Composant principal ──────────────────────────────────────────────────────
 
-function Match({ user, username, listesUser, isGuest, onSeConnecter, retourEnfantRef }) {
+function Match({ user, username, listesUser, isGuest, onSeConnecter, retourEnfantRef, pseudoInvite, onPseudoLu }) {
   const [vue, setVue]                       = useState("amis");
+  const [pseudoInitial, setPseudoInitial]   = useState("");
   const [amis, setAmis]                     = useState([]);
   const [demandesRecues, setDemandesRecues] = useState([]);
   const [erreurAmis, setErreurAmis]         = useState(false);
@@ -680,9 +683,17 @@ function Match({ user, username, listesUser, isGuest, onSeConnecter, retourEnfan
   const [copied, setCopied]                 = useState(null); // "pseudo" | "partage" | null
   const [chargement, setChargement]         = useState(!isGuest);
 
+  // Lien d'invitation : la personne est cherchée, la demande reste à envoyer soi-même.
+  useEffect(() => {
+    if (!pseudoInvite || isGuest) return;
+    setPseudoInitial(pseudoInvite);
+    setVue("ajouter");
+    onPseudoLu();
+  }, [pseudoInvite, isGuest, onPseudoLu]);
+
   useEffect(() => {
     if (vue === "amis") return undefined;
-    const fermer = () => { setVue("amis"); return true; };
+    const fermer = () => { setVue("amis"); setPseudoInitial(""); return true; };
     if (retourEnfantRef) retourEnfantRef.current = fermer;
     return () => {
       if (retourEnfantRef?.current === fermer) retourEnfantRef.current = null;
@@ -754,18 +765,9 @@ function Match({ user, username, listesUser, isGuest, onSeConnecter, retourEnfan
   }
 
   async function partagerPseudo() {
-    const texte = `Rejoins-moi sur Swochi ! Mon pseudo : @${username}`;
-    const annule = e => e?.name === "AbortError" || /cancel/i.test(e?.message || "");
     try {
-      if (estNatif) { // la WebView n'a pas navigator.share
-        const { Share } = await import("@capacitor/share");
-        await Share.share({ title: "Swochi", text: texte });
-        return;
-      }
-      if (navigator.share) { await navigator.share({ title: "Swochi", text: texte }); return; }
-    } catch (e) { if (annule(e)) return; }
-    try {
-      await navigator.clipboard.writeText(texte);
+      const fait = await partagerLien({ titre: "Swochi", texte: `Rejoins-moi sur Swochi ! Mon pseudo : @${username}`, url: `${SITE}/ajouter/${username}` });
+      if (fait !== "copie") return;
       setCopied("partage");
       setTimeout(() => setCopied(null), 2500);
     } catch { setCopied("echec"); }
@@ -777,7 +779,8 @@ function Match({ user, username, listesUser, isGuest, onSeConnecter, retourEnfan
         <VueAjouter
           myUid={user.uid}
           myUsername={username}
-          onRetour={() => { setVue("amis"); chargerAmis(); }}
+          pseudoInitial={pseudoInitial}
+          onRetour={() => { setVue("amis"); setPseudoInitial(""); chargerAmis(); }}
         />
       </div>
     );
@@ -858,7 +861,7 @@ function Match({ user, username, listesUser, isGuest, onSeConnecter, retourEnfan
           onRetirer={async ami => { await retirerAmi(user.uid, ami.uid); await chargerAmis(); }}
           onAccepter={accepterDemande}
           onRefuser={refuserDemande}
-          onAjouter={() => setVue("ajouter")}
+          onAjouter={() => { setPseudoInitial(""); setVue("ajouter"); }}
           onCopier={copierPseudo}
           onPartager={partagerPseudo}
           copied={copied}

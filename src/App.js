@@ -13,6 +13,9 @@ import { AVIS_OPTIONS } from "./avis";
 import { ListesPersoContext, useListesPerso } from "./listesPerso";
 import BarreOnglets from "./BarreOnglets";
 import { ActionsTitresContext, LISTES_TITRES } from "./ActionsTitre";
+import { lireAdresse, useAdresses } from "./adresses";
+import { chargerTitre } from "./detailsMedia";
+import FicheFilm from "./FicheFilm";
 import { oublierMemoire, remonter, useDefilement } from "./memoire";
 import Profil       from "./Profil";
 import Onboarding   from "./Onboarding";
@@ -150,7 +153,11 @@ function App() {
   const [usernameError, setUsernameError] = useState("");
 
   // UI
-  const [onglet, poserOnglet]             = useState("swipe");
+  // Adresse ouverte : un écran, un titre partagé ou une invitation.
+  const [depart]                          = useState(() => (estNatif ? {} : lireAdresse(window.location.pathname)));
+  const [onglet, poserOnglet]             = useState(depart.onglet || "swipe");
+  const [titreLien, setTitreLien]         = useState(null);
+  const [pseudoLien, setPseudoLien]       = useState(depart.pseudo || null);
   const retenirDefilement = useDefilement(onglet);
   const [vueSuivi, setVueSuivi]           = useState("reprendre"); // "reprendre" | "calendrier" | "journal"
   const [rechercheOuverte, setRechercheOuverte] = useState(false);
@@ -255,7 +262,7 @@ function App() {
 
   // À l'ouverture, on arrive sur Suivi dès qu'une série est en cours.
   function choisirOngletDepart(l) {
-    if (l.enCours.some(f => typeDe(f) === "tv")) setOnglet("suivi");
+    if (!depart.onglet && l.enCours.some(f => typeDe(f) === "tv")) setOnglet("suivi");
   }
 
   // Précharge les affiches suivantes + les photos de scènes des 2 prochaines cartes
@@ -324,12 +331,25 @@ function App() {
 
   // Bouton retour Android : on ferme d'abord le sous-panneau éventuel, puis
   // les modales, puis on revient sur Découvrir. Si rien à fermer, false ferme l'app.
-  useBoutonRetour(() => {
+  function fermerPanneau() {
     if (retourEnfantRef.current?.()) return true;
     if (rechercheOuverte)   { setRechercheOuverte(false); return true; }
     if (filtresOuverts)     { setFiltresOuverts(false);   return true; }
     if (loginModalOuvert)   { setLoginModalOuvert(null); return true; }
     if (showGuestPrompt)    { setShowGuestPrompt(false);  return true; }
+    return false;
+  }
+
+  const ouvrirAdresse = useCallback(({ onglet: vers, pseudo, titre }) => {
+    if (vers) poserOnglet(vers);
+    if (pseudo) setPseudoLien(pseudo);
+    if (titre) chargerTitre(titre).then(setTitreLien, () => afficherToast("Ce titre n'a pas pu s'ouvrir. Vérifie ta connexion."));
+  }, []);
+  useEffect(() => { if (depart.titre) ouvrirAdresse(depart); }, [depart, ouvrirAdresse]);
+  useAdresses({ onglet, titreOuvert: Boolean(titreLien), fermer: fermerPanneau, aller: setOnglet });
+
+  useBoutonRetour(() => {
+    if (fermerPanneau()) return true;
     if (onglet === "suivi" && vueSuivi !== "reprendre") { setVueSuivi("reprendre"); return true; }
     if (onglet !== "swipe") { setOnglet("swipe");         return true; }
     return false;
@@ -1285,7 +1305,7 @@ function App() {
           {onglet === "match" && (
             <div className="onglet-content">
               <ErrorBoundary>
-                <Match user={user} username={username} listesUser={listes} isGuest={isGuest} onSeConnecter={ouvrirConnexion} retourEnfantRef={retourEnfantRef} />
+                <Match user={user} username={username} listesUser={listes} isGuest={isGuest} onSeConnecter={ouvrirConnexion} retourEnfantRef={retourEnfantRef} pseudoInvite={pseudoLien} onPseudoLu={() => setPseudoLien(null)} />
               </ErrorBoundary>
             </div>
           )}
@@ -1359,6 +1379,8 @@ function App() {
           ))}
         </div>
       )}
+
+      {titreLien && <FicheFilm film={titreLien} onClose={() => setTitreLien(null)} suiviEpisodes retourEnfantRef={retourEnfantRef} />}
 
       {/* Message bref, avec « Annuler » quand le geste peut l'être */}
       {/* Hors de l'application, sinon une fiche ouverte le recouvre */}
