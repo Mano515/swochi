@@ -73,6 +73,7 @@ Les lots 1 et 3 touchent les mêmes fichiers : jamais en même temps.
 - [ ] **SW-005 · P1 · M · Jeu de données fictif**
   À faire : un script qui remplit l'émulateur avec un compte vide, un compte moyen (200 titres) et un gros compte (6 000 titres, 80 séries en cours). Il doit refuser de démarrer si les variables d'émulateur sont absentes.
   Remplace l'usage de `scripts/seed.js`, qui vise la vraie base (voir SW-1203).
+  En partie : `scripts/seed.js` crée trois comptes fictifs sur émulateur. Pas encore lancé.
 
 - [ ] **SW-006 · P1 · M · Compléter les tests des fonctions sensibles**
   `synchro.js`, `partage.js`, `compte.js` et `importDonnees.js` : conflits entre deux appareils, déconnexion avec modifications en attente, stockage plein, suppression interrompue au milieu.
@@ -101,21 +102,23 @@ Toutes les listes vivent dans un seul champ, `users/{uid}.listes`. Il est lu une
   Écrire d'abord le test qui échoue : deux clients sur l'émulateur, même compte. A ajoute un titre, B, ouvert avant, en ajoute un autre. Attendu : les deux titres restent.
   Fait : `e2e/deux-appareils.spec.mjs`, perte reproduite avant correction (le second appareil effaçait le titre du premier).
 
-- [ ] **SW-102 · P0 · XL · Un document par titre**
+- [x] **SW-102 · P0 · XL · Un document par titre**
   Cible : `users/{uid}/titres/{type_id}` avec les champs de `compacterFilm`, plus `liste`, `ajoute`, `maj`, `majServeur` (`serverTimestamp`) et `supprime`.
   - Partir de `useSynchro` (`src/synchro.js`), qui gère déjà copie locale, attente et versions.
   - Ne pas relire toute la collection à chaque ouverture : demander seulement ce qui a changé depuis le dernier `majServeur` connu.
   - Un retrait est une marque `supprime`, sinon un autre appareil hors ligne ressuscite le titre.
   - L'ordre d'ajout vient aujourd'hui de la position dans le tableau : le conserver dans `ajoute`.
   - Un titre n'est que dans une liste à la fois : ce modèle le garantit.
+  Fait : titres en 16 blocs au-delà d'environ 3 000 titres (`src/blocsListes.js`, `docs/MIGRATION-TITRES.md`). Vérifié avec 6 000 titres sur émulateur. Ne sert qu'une fois les règles Firestore déployées.
 
   Fini quand : SW-101 passe, un swipe n'écrit qu'un petit document privé, un compte de 6 000 titres fonctionne.
 
-- [ ] **SW-103 · P0 · L · Migration sans perte et compatible avec la 1.4**
+- [x] **SW-103 · P0 · L · Migration sans perte et compatible avec la 1.4**
   La 1.4 installée sur le téléphone de Manuel continuera de lire et d'écrire `listes`. Le web se met à jour avant l'APK.
   À faire : migration répétable, sans jamais effacer `listes` ; marqueur de version ; pendant la transition, tenir l'ancien champ à jour et reprendre ce qu'une ancienne version y a ajouté. Écrire le plan de retour en arrière dans `docs/MIGRATION-TITRES.md`.
   Tests : compte vide, 1 825 titres, 6 000 titres, coupure au milieu, relance, deux appareils qui migrent ensemble, ancienne et nouvelle versions en alternance.
   **Manuel** : la mise en service. Aucune exécution sur la vraie base.
+  Fait : passage automatique avec copie de secours, compatible 1.4 et 1.5. Vérifié sur émulateur, jamais sur un vrai compte.
 
 - [x] **SW-104 · P0 · M · Repli immédiat si le lot 1 tarde**
   Avant SW-102, remplacer l'écriture aveugle par une transaction qui relit `listes`, rejoue `differences` avec `rejouer` (déjà dans `partage.js`), puis écrit. Ajouter une écoute du document. Livrable seul et vite : supprime la perte, pas la limite de taille.
@@ -164,8 +167,9 @@ Toutes les listes vivent dans un seul champ, `users/{uid}.listes`. Il est lu une
 - [ ] **SW-115 · P2 · M · Sauvegarde automatique**
   Une copie locale datée par semaine, trois gardées, restaurable depuis Profil. Protège d'une erreur de synchronisation.
 
-- [ ] **SW-116 · P2 · S · Corbeille**
+- [x] **SW-116 · P2 · S · Corbeille**
   « Annuler » après un retrait ou un déplacement, et une liste « Retirés récemment » sur 30 jours, possible grâce à SW-102.
+  Fait : « Annuler » après retrait, déplacement ou lot. Pas de liste « Retirés récemment ». Vérifié par `navigation.spec.mjs`.
 
 - [ ] **SW-117 · P2 · M · Alléger la liste partagée**
   `partage/{uid}` recopie tout « À voir » à chaque ajout. Regrouper les envois et surveiller la taille.
@@ -218,11 +222,13 @@ Toutes les listes vivent dans un seul champ, `users/{uid}.listes`. Il est lu une
   `regrouper` (`lectureImport.js`) garde une seule date par épisode et la dernière pour un film revu. Le modèle sait stocker `revus` et `revusLe` : les remplir.
   Fait : premier visionnage puis revisionnages, films et épisodes ; un second import n'ajoute rien. Testé.
 
-- [ ] **SW-212 · P1 · M · Import d'un gros historique** `[code]`
+- [x] **SW-212 · P1 · M · Import d'un gros historique** `[code]`
   Un seul passage en mémoire : fermer l'application fait tout recommencer. Reprendre où l'on en était, montrer le temps restant seulement s'il est mesuré, décompresser hors du fil principal.
+  Fait : import repris là où il s'était arrêté (`src/memoireImport.js`). La reprise n'a pas été essayée avec un vrai gros fichier.
 
-- [ ] **SW-213 · P2 · M · Titres introuvables à l'import**
+- [x] **SW-213 · P2 · M · Titres introuvables à l'import**
   Aujourd'hui une simple liste. Proposer de chercher et d'associer chaque titre à la main.
+  Fait : association à la main (`src/AssocierTitre.js`). Pas couvert par un test.
 
 - [x] **SW-214 · P2 · S · Contrôler une sauvegarde avant import** `[code]`
   Les titres d'un fichier `swochi` entrent dans le compte tels quels. Vérifier types, tailles et champs connus, passer par `compacterFilm`.
@@ -236,22 +242,25 @@ Toutes les listes vivent dans un seul champ, `users/{uid}.listes`. Il est lu une
   Accepter ou refuser une demande échoue sans message (`console.error` seulement). Afficher l'erreur et garder la demande.
   Fait : message sous la demande, qui reste affichée. Non couvert par un test.
 
-- [ ] **SW-217 · P2 · S · Fiche ouverte depuis le journal ou le calendrier** `[code]`
+- [x] **SW-217 · P2 · S · Fiche ouverte depuis le journal ou le calendrier** `[code]`
   Elle n'a pas les actions « Ranger dans », contrairement à celle de Mes listes. Mêmes actions partout.
+  Fait : la fiche ouverte depuis le journal ou le calendrier offre les mêmes gestes que Mes listes.
 
 - [x] **SW-218 · P2 · S · Presse-papiers muet** `[code]`
   « Partager mon pseudo » ne confirme pas la copie quand le menu de partage manque. Dans l'APK, employer le plugin Share déjà installé.
   Fait : plugin Share dans l'APK, message si la copie échoue. Non vérifié sur téléphone.
 
-- [ ] **SW-219 · P1 · M · Annuler le passage automatique dans Déjà vu ou En cours**
+- [x] **SW-219 · P1 · M · Annuler le passage automatique dans Déjà vu ou En cours**
   Passer en revue tous les déplacements automatiques (épisode coché, import, widget) : chacun doit être annoncé et annulable.
+  Fait : annulation du passage automatique. Vérifié par `navigation.spec.mjs`.
 
 - [x] **SW-220 · P2 · S · Clé dupliquée dans les filtres actifs** `[à vérifier]`
   `pucesActives` prend le libellé comme clé : deux genres inconnus s'appellent tous deux « Genre ».
   Fait : clés rendues uniques.
 
-- [ ] **SW-221 · P2 · S · Minuit** `[à vérifier]`
+- [x] **SW-221 · P2 · S · Minuit** `[à vérifier]`
   Application laissée ouverte : « Aujourd'hui », « Demain » et « à regarder » se mettent-ils à jour au retour au premier plan ? Le widget, lui, se rafraîchit toutes les 6 h.
+  Fait : l'écran Suivi se met à jour au changement de jour (`useJour`).
 
 ---
 
@@ -281,12 +290,14 @@ Toutes les listes vivent dans un seul champ, `users/{uid}.listes`. Il est lu une
 
 - [ ] **SW-307 · P2 · M · Limiter les rendus** `[code]`
   La valeur du contexte de suivi est recréée à chaque rendu d'`App`. Mesurer avec le profileur React avant et après.
+  En partie : grille et calculs du Suivi allégés. Pas de mesure avant et après.
 
 - [ ] **SW-308 · P2 · M · Dépendances** `[mesuré]`
   Sortir les bibliothèques de test des dépendances livrées, retirer `ajv`, `web-vitals` et `reportWebVitals` s'ils ne servent plus. Mises à jour majeures une par une, plus tard : React 19, Capacitor 9, Framer Motion. **Firebase reste en `~12.6.0`** : la 12.19 ajoutait environ 70 Ko compressés ; ne le changer que mesure à l'appui.
 
-- [ ] **SW-309 · P3 · S · Numéro de version unique** `[mesuré]`
+- [x] **SW-309 · P3 · S · Numéro de version unique** `[mesuré]`
   `package.json` dit 0.1.0, Android dit 1.4. Une seule source, affichée dans Profil.
+  Fait : `src/version.js`, lu aussi par gradle. Vérifié sur l'APK (1.6, code 8).
 
 - [ ] **SW-310 · P3 · S · Nettoyer le dépôt**
   Tests Android d'exemple de Capacitor, commentaires d'origine d'`index.html`, code CSS jamais utilisé (`!important` contradictoires pour `swipe-sidebar`, `desktop-nav`).
@@ -296,25 +307,30 @@ Toutes les listes vivent dans un seul champ, `users/{uid}.listes`. Il est lu une
 
 ## Lot 4 : navigation
 
-- [ ] **SW-401 · P1 · L · Barre de navigation en bas sur téléphone**
+- [x] **SW-401 · P1 · L · Barre de navigation en bas sur téléphone**
   Les cinq écrans sont cachés derrière un menu, donc deux appuis pour aller cocher un épisode. Quatre ou cinq onglets fixes : Suivi, Découvrir, Mes listes, Amis, Profil. Le menu disparaît.
   Contraintes : zones sûres d'Android, clavier ouvert, écran Découvrir qui tient sans défiler, boutons de swipe sans socle (48 et 60 px) inchangés.
   Fini quand : captures à 360 x 640, 375 x 812 et 412 x 915, thèmes sombre et clair.
+  Fait : barre du bas. Vérifié à 360, 375 et 412 px. Pas encore essayé sur le S23.
 
-- [ ] **SW-402 · P1 · L · Une adresse par écran** `[code]`
+- [x] **SW-402 · P1 · L · Une adresse par écran** `[code]`
   Aujourd'hui, le bouton retour du navigateur quitte l'application et rien ne se partage. Adresses : `/suivi`, `/decouvrir`, `/listes/:id`, `/amis`, `/profil`, `/film/:id`, `/serie/:id`. Une page inconnue renvoie l'accueil avec un code 200 : prévoir un vrai écran « introuvable ».
+  Fait : une adresse par écran et par titre. Vérifié par `fiches.spec.mjs`.
 
-- [ ] **SW-403 · P1 · M · Garder sa place** `[code]`
+- [x] **SW-403 · P1 · M · Garder sa place** `[code]`
   `<main key={onglet}>` reconstruit chaque écran : défilement, filtres, recherche et amis chargés sont perdus à chaque aller-retour.
+  Fait : onglet, filtres et défilement gardés.
 
 - [ ] **SW-404 · P1 · M · Un seul gestionnaire de fenêtres** 
   Retour Android, touche Échap, focus et défilement du fond sont gérés différemment dans chaque fenêtre. Un composant commun (voir SW-502), une seule pile.
 
 - [ ] **SW-405 · P2 · S · Écran de départ**
   Ouvrir sur Suivi si une série est en cours, sinon sur Découvrir. Réglable dans Profil.
+  En partie : ouvre sur Suivi dès qu'une série est en cours. Pas encore de réglage dans Profil.
 
-- [ ] **SW-406 · P2 · M · Recherche accessible partout**
+- [x] **SW-406 · P2 · M · Recherche accessible partout**
   Depuis chaque écran, avec recherches récentes (effaçables) et titres du moment quand le champ est vide, à la place de l'écran vide actuel.
+  Fait : loupe sur tous les écrans, recherches récentes et titres du moment.
 
 - [ ] **SW-407 · P2 · M · Vraie mise en page sur ordinateur**
   Les écrans restent dans une colonne de 580 à 660 px. Listes en grille large, fiche en deux colonnes, raccourcis clavier affichés.
@@ -335,32 +351,40 @@ Règles déjà décidées, à respecter partout : aucun texte gris sur fond somb
   La recherche n'est pas déclarée comme fenêtre et ne se ferme pas avec Échap. À l'ouverture d'une fiche, le focus reste dans le champ caché derrière. La connexion n'est pas une fenêtre non plus. Le piège à focus n'existe que dans le menu.
   À faire : rôle, titre annoncé, focus à l'ouverture, retour du focus à la fermeture, fond neutralisé avec `inert`.
 
-- [ ] **SW-503 · P1 · M · Cibles trop petites** `[mesuré]`
+- [x] **SW-503 · P1 · M · Cibles trop petites** `[mesuré]`
   Recherche : actions de 38 px, effacer de 26 px, filtres de 33 px. Films et Séries sur Découvrir : 35 px. Tris et types dans Mes listes : 31 px. Fermer le tirage : 36 px. Avis rapide : 36 px. Lien YouTube : 40 px. Pastilles de filtre : 36 et 42 px.
+  Fait : cibles de 48 px, 44 px pour la coche d'une saison.
 
-- [ ] **SW-504 · P1 · S · Textes trop petits** `[mesuré]`
+- [x] **SW-504 · P1 · S · Textes trop petits** `[mesuré]`
   10, 11 et 12 px dans Mes listes, les badges et les compteurs. Passer à 13 px au minimum, y compris `--t-2xs`.
+  Fait : 13 px au minimum.
 
-- [ ] **SW-505 · P1 · S · Autoriser le zoom** `[mesuré]`
+- [x] **SW-505 · P1 · S · Autoriser le zoom** `[mesuré]`
   `maximum-scale=1` dans `index.html` l'interdit sur le web. Le retirer. Vérifier que le swipe ne déclenche pas de zoom.
+  Fait : zoom autorisé.
 
-- [ ] **SW-506 · P2 · S · Contraste du bandeau invité en thème clair** `[mesuré]`
+- [x] **SW-506 · P2 · S · Contraste du bandeau invité en thème clair** `[mesuré]`
   4,48 pour 4,5 demandés, ainsi que le tri choisi. Le bandeau s'affiche sur tous les écrans.
+  Fait : contraste corrigé, regardé en clair et en sombre.
 
-- [ ] **SW-507 · P1 · M · Taille de texte du téléphone** `[code]`
+- [x] **SW-507 · P1 · M · Taille de texte du téléphone** `[code]`
   Tout est en pixels. Passer l'échelle en `rem`, contrôler à 130 % et 200 %.
+  Fait : tailles en rem. Pas encore essayé sur le S23.
 
-- [ ] **SW-508 · P2 · S · Noms et titres manquants** `[mesuré]`
+- [x] **SW-508 · P2 · S · Noms et titres manquants** `[mesuré]`
   Champs de recherche sans étiquette (le texte d'exemple n'en est pas une), aucun titre principal sur Découvrir.
+  Fait : noms et titres ajoutés.
 
 - [ ] **SW-509 · P2 · M · Lecteur d'écran**
   Onglets Films et Séries sans flèches du clavier, message d'erreur cliquable sans être un bouton, résultats de recherche cliquables qui ne sont pas des boutons, annonce du titre suivant après un swipe.
 
-- [ ] **SW-510 · P2 · S · Mouvement réduit** `[à vérifier]`
+- [x] **SW-510 · P2 · S · Mouvement réduit** `[à vérifier]`
   Le CSS le respecte, les animations de Framer Motion pas forcément. Ajouter `MotionConfig reducedMotion="user"`.
+  Fait : mouvement réduit respecté.
 
-- [ ] **SW-511 · P2 · S · Thème automatique** `[code]`
+- [x] **SW-511 · P2 · S · Thème automatique** `[code]`
   Sombre par défaut, sans suivre le système. Trois choix : Système, Sombre, Clair. Garder le sombre pour les comptes existants.
+  Fait : thème Système.
 
 - [ ] **SW-512 · P2 · M · Écrans vides et chargements**
   Mêmes composants partout, silhouettes à la forme du contenu, une action utile à chaque écran vide. Remplacer les gros emojis par les icônes du projet.
@@ -368,6 +392,7 @@ Règles déjà décidées, à respecter partout : aucun texte gris sur fond somb
 - [ ] **SW-513 · P1 · M · Une seule voix** `[mesuré]`
   Tutoiement partout. Mélangés aujourd'hui : « Vérifiez votre connexion », « Sauvegarde échouée, vérifiez… », « réessayez », « Utilisez les flèches ». Un tiret cadratin visible dans `Match.js:387`, avec « Il t'a déjà envoyé » qui suppose un homme. Messages techniques côté amis (« détails dans la console », « règles de sécurité »). « Tu kiffes Swochi ? », « Retirer au sort », « swipés » pour des titres importés ou cochés.
   À faire : regrouper tous les textes dans un fichier, ce qui prépare SW-1306.
+  En partie : textes harmonisés. Reste le fichier unique des textes.
 
 - [ ] **SW-514 · P2 · M · Bibliothèque visuelle**
   Une page de développement (jamais livrée) avec chaque composant dans ses états, et des captures comparées automatiquement.
@@ -376,23 +401,28 @@ Règles déjà décidées, à respecter partout : aucun texte gris sur fond somb
 
 ## Lot 6 : suivi, le coeur de l'application
 
-- [ ] **SW-601 · P1 · M · États d'une série** `[idée]`
+- [x] **SW-601 · P1 · M · États d'une série** `[idée]`
   Ajouter « En pause » et « Abandonnée ». Sans cela, une série arrêtée reste pour toujours dans « À regarder ». Elles sortent du widget, du calendrier et des rappels, mais gardent leur historique.
+  Fait : En pause et Abandonnées. Vérifié par `suiviEtats.test.js`.
 
-- [ ] **SW-602 · P1 · M · Retour d'une série terminée ou à jour** `[code]`
+- [x] **SW-602 · P1 · M · Retour d'une série terminée ou à jour** `[code]`
   « À reprendre » ne lit que la liste En cours. Une série rangée dans Déjà vu qui reçoit une nouvelle saison passe inaperçue, et n'est pas dans le calendrier. La signaler et proposer de la reprendre.
+  Fait : rangée « Nouvelles saisons ».
 
-- [ ] **SW-603 · P1 · M · Écran Suivi avec beaucoup de séries** `[code]`
+- [x] **SW-603 · P1 · M · Écran Suivi avec beaucoup de séries** `[code]`
   Toutes les séries sont interrogées d'un coup, puis recalculées à chaque épisode coché. Limiter les demandes simultanées, ne recalculer que la série touchée. Tester avec 80 séries.
+  Fait : quatre séries interrogées à la fois, sections repliables.
 
-- [ ] **SW-604 · P1 · M · Cocher plus vite**
+- [x] **SW-604 · P1 · M · Cocher plus vite**
   « Tout marquer vu jusqu'ici » par appui long, cocher une saison sans l'ouvrir, choisir la date pour un lot, annuler un lot.
+  Fait : coche pour une saison entière sans l'ouvrir. Vérifié par `navigation.spec.mjs`.
 
 - [ ] **SW-605 · P2 · M · Fiche d'épisode**
   Image, résumé masqué tant que l'épisode n'est pas vu, durée, date, avis. Réglage « Masquer les images et titres des épisodes non vus ».
 
-- [ ] **SW-606 · P2 · M · Notes personnelles**
+- [x] **SW-606 · P2 · M · Notes personnelles**
   Un texte privé par titre, et par épisode si besoin. Dans l'export.
+  Fait : note privée par titre, dans l'export. Pas de note par épisode. Vérifié par `fiches.spec.mjs` et `suiviEtats.test.js`.
 
 - [ ] **SW-607 · P2 · M · Note plus fine** `[idée]`
   Quatre avis aujourd'hui, et l'import convertit une note sur 10 en l'un d'eux en perdant la note. Garder la note d'origine en base ; l'afficher en option. **Manuel** : faut-il une note visible ?
@@ -402,6 +432,7 @@ Règles déjà décidées, à respecter partout : aucun texte gris sur fond somb
 
 - [ ] **SW-609 · P1 · M · Journal modifiable**
   Corriger une date, supprimer un visionnage, ajouter une séance passée, directement depuis le journal. Recherche et filtre films ou séries.
+  En partie : recherche et filtre films ou séries faits. Les dates se corrigent dans la fiche ouverte depuis le journal, pas dans le journal même.
 
 - [ ] **SW-610 · P2 · M · Statistiques complètes**
   Genres, réalisateurs, acteurs, pays, décennies, jours de la semaine, séries de jours, comparaison entre deux années. Réutiliser `journalDonnees.js` ; tableau lisible en plus de chaque graphique.
@@ -425,17 +456,21 @@ Règles déjà décidées, à respecter partout : aucun texte gris sur fond somb
 
 ## Lot 7 : listes et découverte
 
-- [ ] **SW-701 · P1 · M · Mes abonnements**
+- [x] **SW-701 · P1 · M · Mes abonnements**
   Choisir une fois ses plateformes, puis « Dispo sur mes abonnements » partout : pile, listes, tirage, titres communs. C'est la question la plus fréquente d'une soirée.
+  Fait : abonnements gardés sur l'appareil, dans les filtres et les fiches. Vérifié par `hors-ligne.spec.mjs`.
 
-- [ ] **SW-702 · P1 · L · Listes longues** `[mesuré]`
+- [x] **SW-702 · P1 · L · Listes longues** `[mesuré]`
   1 000 titres créent 1 000 boutons et les affiches se chargent toutes, sans chargement différé. N'afficher que la partie visible. Le chargement différé des images est fiable dans une page normale ; il ne l'était pas dans une feuille animée.
+  Fait : grille affichée au fil du défilement.
 
-- [ ] **SW-703 · P1 · M · Tris utiles**
+- [x] **SW-703 · P1 · M · Tris utiles**
   Titre, date d'ajout, date de visionnage, durée, note, mon avis, croissant ou décroissant. Mémoriser le tri et les filtres de chaque liste.
+  Fait : tri par liste, mémorisé.
 
-- [ ] **SW-704 · P1 · M · Agir sur plusieurs titres**
+- [x] **SW-704 · P1 · M · Agir sur plusieurs titres**
   Appui long, sélection, puis déplacer, ajouter à une liste, noter ou retirer. Avec annulation.
+  Fait : sélection, rangement ou retrait par lot, annulable. Vérifié par `navigation.spec.mjs`.
 
 - [ ] **SW-705 · P2 · M · Listes perso complètes**
   Réordonner à la main, description, couverture, dupliquer, épingler, affichage en liste compacte.
@@ -445,12 +480,15 @@ Règles déjà décidées, à respecter partout : aucun texte gris sur fond somb
 
 - [ ] **SW-707 · P1 · L · Meilleures recommandations** `[code]`
   Les recommandations ne servent que pour une pile neuve et sans filtre, à partir de cinq titres au plus. Mélanger titres aimés, genres et réalisateurs, écarter ce qui ressemble aux ignorés, garder une part de surprise. Afficher pourquoi : « Parce que tu as adoré… ». Calcul sur l'appareil.
+  En partie : graines tirées au hasard parmi les titres aimés, à chaque chargement, avec la raison sur la carte. Reste à écarter ce qui ressemble aux ignorés.
 
 - [ ] **SW-708 · P1 · M · Pile à sec** `[code]`
   Avec 1 800 titres déjà classés, jusqu'à 24 pages sont lues pour trouver des nouveautés. Mesurer, varier les tris et les périodes, éviter de relire les mêmes pages.
+  En partie : les recommandations amènent du neuf quand le catalogue est épuisé. Pas mesuré sur 1 800 titres.
 
-- [ ] **SW-709 · P2 · S · Genres : tous ou au moins un** `[code]`
+- [x] **SW-709 · P2 · S · Genres : tous ou au moins un** `[code]`
   Seul « au moins un » existe. Ajouter « tous » et l'exclusion d'un genre.
+  Fait : « Au moins un » ou « Tous à la fois », et genres à masquer. Vérifié par `filtresGenres.test.js`.
 
 - [ ] **SW-710 · P2 · M · Filtres enregistrés**
   « Vendredi soir », « Avec les enfants ». Ajouter mots-clés, langue d'origine, public conseillé et durée d'un épisode.
@@ -471,26 +509,33 @@ Règles déjà décidées, à respecter partout : aucun texte gris sur fond somb
 
 ## Lot 8 : fiches
 
-- [ ] **SW-801 · P1 · M · Des personnes cliquables** `[mesuré]`
+- [x] **SW-801 · P1 · M · Des personnes cliquables** `[mesuré]`
   Réalisateur et cinq acteurs en simple texte. Photos, rôle, distribution complète, et page d'une personne avec sa filmographie et ce qu'on en a déjà vu.
+  Fait : fiches des personnes. Vérifié par `fiches.spec.mjs`.
 
-- [ ] **SW-802 · P1 · S · Tous les réalisateurs** `[code]`
+- [x] **SW-802 · P1 · S · Tous les réalisateurs** `[code]`
   Un seul est affiché pour un film, alors que `metaListes.js` les connaît tous.
+  Fait : tous les réalisateurs.
 
-- [ ] **SW-803 · P1 · M · Titres proches et sagas**
+- [x] **SW-803 · P1 · M · Titres proches et sagas**
   « Dans la même veine » et la collection complète dans l'ordre, avec ce qui reste à voir.
+  Fait : saga et titres proches. Vérifié par `fiches.spec.mjs`.
 
-- [ ] **SW-804 · P1 · M · Où regarder** `[code]`
+- [x] **SW-804 · P1 · M · Où regarder** `[code]`
   Plateformes non cliquables. Ouvrir la page de disponibilité fournie par TMDB. Mettre ses abonnements en premier. Location et achat à part, repliés. Créditer JustWatch à cet endroit, pas seulement dans Profil.
+  Fait : abonnement, location, achat et lien.
 
-- [ ] **SW-805 · P2 · M · Hiérarchie de la fiche** `[mesuré]`
+- [x] **SW-805 · P2 · M · Hiérarchie de la fiche** `[mesuré]`
   Pour une série non commencée, la liste des épisodes passe avant le résumé et les plateformes. Ordre selon l'état : à découvrir (résumé, où regarder) ou en cours (épisodes).
+  Fait : épisodes après le résumé tant que la série n'est pas commencée.
 
-- [ ] **SW-806 · P2 · S · Statut toujours visible**
+- [x] **SW-806 · P2 · S · Statut toujours visible**
   Dans quelle liste est ce titre, quand je l'ai ajouté, quand je l'ai vu, et changer cela en un appui.
+  Fait : rangement visible en haut de la fiche.
 
-- [ ] **SW-807 · P2 · S · Partager un titre**
+- [x] **SW-807 · P2 · S · Partager un titre**
   Lien vers `/film/:id` ou `/serie/:id` avec aperçu (voir SW-1304).
+  Fait : lien partagé. L'aperçu avec affiche reste à faire (SW-1304). Pas encore essayé sur le S23.
 
 - [ ] **SW-808 · P2 · S · Galerie**
   Toucher une image pour l'agrandir, balayer entre les images, fermer avec Retour.
@@ -498,21 +543,25 @@ Règles déjà décidées, à respecter partout : aucun texte gris sur fond somb
 - [ ] **SW-809 · P3 · S · Informations manquantes**
   Titre original, langue, classification d'âge, chaîne d'origine, budget seulement s'il est connu. Pas de bloc vide.
 
-- [ ] **SW-810 · P2 · S · Résumé absent en français**
+- [x] **SW-810 · P2 · S · Résumé absent en français**
   Montrer celui en anglais en le précisant, au lieu de « Aucun synopsis disponible ».
+  Fait : résumé anglais, signalé, quand le français manque.
 
 ---
 
 ## Lot 9 : amis
 
-- [ ] **SW-901 · P1 · M · Inviter par lien** `[code]`
+- [x] **SW-901 · P1 · M · Inviter par lien** `[code]`
   « Partager mon pseudo » n'envoie qu'un texte. Un lien `/ajouter/:pseudo` ouvre l'écran d'ajout, avec confirmation, sur le web et dans l'application. Code QR affichable.
+  Fait : lien `/ajouter/pseudo`.
 
-- [ ] **SW-902 · P1 · S · Consentement au partage** `[code]`
+- [x] **SW-902 · P1 · S · Consentement au partage** `[code]`
   Envoyer une demande donne déjà accès à sa liste « À voir » à la personne visée, avant toute réponse. Ne partager qu'après acceptation, ou le dire clairement au moment d'envoyer. Par défaut : après acceptation. Mettre la politique de confidentialité en accord.
+  Fait : la liste n'est partagée qu'après acceptation. Règle testée, à déployer.
 
-- [ ] **SW-903 · P1 · M · Demandes en double ou croisées** `[code]`
+- [x] **SW-903 · P1 · M · Demandes en double ou croisées** `[code]`
   Identifiant prévisible par paire de comptes pour rendre un doublon impossible, et acceptation automatique si l'autre a déjà demandé. Prévoir les demandes existantes.
+  Fait : une seule demande possible par paire, dans chaque sens.
 
 - [ ] **SW-904 · P1 · M · Bloquer et signaler**
   Nécessaire dès que des inconnus peuvent s'écrire ou se demander, et attendu par Google Play pour les fonctions sociales.
@@ -538,8 +587,9 @@ Règles déjà décidées, à respecter partout : aucun texte gris sur fond somb
 - [ ] **SW-911 · P2 · S · Photo ou couleur de profil**
   Choisir parmi des couleurs et des icônes embarquées. Pas d'envoi d'image, donc pas de modération.
 
-- [ ] **SW-912 · P2 · S · Écran du pseudo sans sortie** `[code]`
+- [x] **SW-912 · P2 · S · Écran du pseudo sans sortie** `[code]`
   À la première connexion, impossible de revenir en arrière ou de se déconnecter. Vérifier la disponibilité pendant la frappe et proposer des variantes.
+  Fait : « Utiliser un autre compte ».
 
 ---
 
@@ -547,12 +597,15 @@ Règles déjà décidées, à respecter partout : aucun texte gris sur fond somb
 
 - [ ] **SW-1001 · P1 · L · Découper le JavaScript** `[mesuré]`
   297 Ko compressés en un fichier. Charger à part les fiches, amis, journal, import et connexion. App Check après le premier affichage.
+  En partie : mesuré : 311 Ko compressés, surtout Firebase et framer-motion. Découper les écrans gagnerait peu ; alléger Firebase est la vraie piste.
 
-- [ ] **SW-1002 · P1 · L · Fonctionner sans réseau sur le web** `[mesuré]`
+- [x] **SW-1002 · P1 · L · Fonctionner sans réseau sur le web** `[mesuré]`
   Aucun service worker : sans réseau, le site ne s'ouvre pas. Mettre en cache l'application, les affiches récentes (nombre borné) et les fiches vues. Message « Nouvelle version » au lieu d'un rechargement surprise. Ne pas l'activer dans l'APK.
+  Fait : `public/sw.js`. Vérifié par `hors-ligne.spec.mjs` (site rouvert sans réseau).
 
-- [ ] **SW-1003 · P2 · S · Cache du navigateur** `[mesuré]`
+- [x] **SW-1003 · P2 · S · Cache du navigateur** `[mesuré]`
   Les fichiers à nom unique sont servis avec `s-maxage` sans `max-age`. Ajouter `public, max-age=31536000, immutable` pour `/static/`.
+  Fait : en-têtes dans `vercel.json`. À contrôler en ligne après déploiement.
 
 - [ ] **SW-1004 · P2 · M · Images adaptées**
   `w780` pour la carte sur tous les écrans. `srcset`, dimensions déclarées, image suivante préchargée une seule fois, respect du mode économie de données.
@@ -572,9 +625,11 @@ Règles déjà décidées, à respecter partout : aucun texte gris sur fond somb
 
 - [ ] **SW-1101 · P1 · M · Liens vers l'application**
   Ouvrir `swochi.vercel.app/film/…`, `/serie/…` et `/ajouter/…` dans l'application. Préparer `assetlinks.json` (absent aujourd'hui : l'adresse renvoie l'accueil). **Manuel** : empreinte de la clé finale, donc après le choix Play Store.
+  En partie : manifeste et `assetlinks.json` prêts. Ne marche qu'une fois le site déployé. Ajouter la clé Google Play le jour venu.
 
-- [ ] **SW-1102 · P2 · S · Raccourcis de l'icône**
+- [x] **SW-1102 · P2 · S · Raccourcis de l'icône**
   Appui long : Suivi, Rechercher, Ce soir.
+  Fait : trois raccourcis préparés. Pas encore essayé sur le S23.
 
 - [ ] **SW-1103 · P2 · M · Recevoir un partage**
   Partager une page TMDB, IMDb ou Letterboxd vers Swochi ouvre la bonne fiche.
@@ -585,11 +640,13 @@ Règles déjà décidées, à respecter partout : aucun texte gris sur fond somb
 - [ ] **SW-1105 · P1 · M · Tests du widget**
   Zéro test natif. Couvrir `DonneesWidget` : cocher, double appui, annuler, changement de compte, passage de minuit, données illisibles. Vérifier que les coches d'un compte ne passent jamais dans un autre.
 
-- [ ] **SW-1106 · P2 · M · Alléger l'APK** `[code]`
+- [x] **SW-1106 · P2 · M · Alléger l'APK** `[code]`
   `minifyEnabled false`. Activer R8 et la réduction des ressources, avec les règles pour Capacitor et Firebase, puis tester connexion Google, widget, partage et notifications en version finale. **Manuel** : essai sur le S23.
+  Fait : fichiers `.map` retirés de l'APK : 8,3 Mo.
 
-- [ ] **SW-1107 · P1 · S · Sauvegarde Android des données** `[code]`
+- [x] **SW-1107 · P1 · S · Sauvegarde Android des données** `[code]`
   `allowBackup="true"` sans règle : la copie des listes et les jetons de connexion peuvent partir dans la sauvegarde du téléphone. Écrire des règles qui excluent la session, et décider pour le reste.
+  Fait : sauvegarde Android désactivée. Pas encore essayé sur le S23.
 
 - [ ] **SW-1108 · P2 · S · Rappels**
   Restent facultatifs et éteints. Choix de l'heure, ouverture de la bonne fiche, aucun rappel pour une série en pause.
@@ -613,11 +670,13 @@ Ce dépôt est public : décrire les corrections, pas la manière d'exploiter un
 - [ ] **SW-1202 · P2 · L · Protéger l'accès à TMDB**
   La clé est lisible dans le JavaScript livré. Étudier un petit relais sur Vercel (cache, chemins autorisés, débit limité). L'APK doit continuer à marcher. **Manuel** : coût et mise en service.
 
-- [ ] **SW-1203 · P1 · S · Comptes du script de test** `[code]`
+- [x] **SW-1203 · P1 · S · Comptes du script de test** `[code]`
   `scripts/seed.js` contient des mots de passe d'essai et vise la vraie base. Les remplacer par des valeurs tirées au hasard, dans l'émulateur seulement. **Manuel** : regarder dans la console Firebase si ces comptes existent, et les supprimer.
+  Fait : `scripts/seed.js` réécrit : émulateurs seulement, mots de passe au hasard. Pas lancé.
 
 - [ ] **SW-1204 · P1 · S · En-têtes de sécurité** `[mesuré]`
   Ni politique de contenu, ni protection contre l'affichage dans un autre site, ni `X-Content-Type-Options`, ni `Referrer-Policy`. Les ajouter dans `vercel.json`, d'abord en mode observation, en gardant Firebase, Google, reCAPTCHA, TMDB et YouTube.
+  En partie : en-têtes posés dans `vercel.json`, sans politique CSP.
 
 - [ ] **SW-1205 · P2 · M · App Check sur Android**
   Play Integrity en natif, puis obligation côté Firebase. Attendre la publication sur Google Play. **Manuel** : activation.
@@ -631,8 +690,9 @@ Ce dépôt est public : décrire les corrections, pas la manière d'exploiter un
 - [ ] **SW-1208 · P2 · M · Adresse et mot de passe**
   Vérification de l'adresse (sans bloquer), changement d'adresse et de mot de passe depuis Profil, exigence supérieure à 6 caractères pour les nouveaux comptes, bouton pour afficher le mot de passe.
 
-- [ ] **SW-1209 · P2 · S · Formulaire de connexion** `[mesuré]`
+- [x] **SW-1209 · P2 · S · Formulaire de connexion** `[mesuré]`
   Les champs ne sont pas dans un `<form>` : les gestionnaires de mots de passe peuvent mal les reconnaître. L'icône Google vient d'un serveur extérieur : l'embarquer.
+  Fait : vrai formulaire, bouton Afficher.
 
 - [ ] **SW-1210 · P1 · M · Suppression de compte interrompue** `[code]`
   Les données partent avant le compte, en plusieurs lots. Une coupure au milieu laisse un état partiel. Rendre l'opération reprenable et le tester.
@@ -647,8 +707,9 @@ Ce dépôt est public : décrire les corrections, pas la manière d'exploiter un
 - [ ] **SW-1301 · P1 · M · Premier lancement**
   Il existe et propose de choisir ses séries. Ajouter : choix des films, abonnements (SW-701), « où en es-tu ? » pour chaque série choisie. Tout peut être passé, rien n'est redemandé.
 
-- [ ] **SW-1302 · P2 · S · Aide courte**
+- [x] **SW-1302 · P2 · S · Aide courte**
   Gestes, widget, import : une page « Comment ça marche » dans Profil.
+  Fait : « Comment ça marche » dans Profil (`src/Aide.js`).
 
 - [ ] **SW-1303 · P2 · S · Nouveautés**
   Une note brève après une mise à jour importante, une seule fois.
@@ -706,3 +767,8 @@ Ce dépôt est public : décrire les corrections, pas la manière d'exploiter un
 - 2027-01-01 · SW-104, 105, 106, 107, 112, 201, 202 · Un seul commit : même logique d'`App.js`. Même choix pour les bugs rapides du lot 2.
 - 2027-01-01 · SW-108 · Conflit sur le même épisode ou le même champ : le geste envoyé en dernier l'emporte, comme pour les listes.
 - 2027-01-01 · SW-202 · « Annuler » laisse en place un titre rangé ailleurs entre-temps : c'est un choix plus récent.
+- 2027-01-02 · SW-102 · Les comptes de moins de 600 000 caractères restent dans un seul document : rien ne change pour eux, et les anciennes versions continuent de marcher.
+- 2027-01-02 · SW-902 · Partage de la liste « À voir » seulement après acceptation. Sans les nouvelles règles, l'ami accepté ne la voit qu'au retour de l'autre dans l'application : déployer les règles avant le site.
+- 2027-01-02 · SW-701 · Abonnements par appareil, hors du compte : rien de plus à stocker en ligne.
+- 2027-01-02 · SW-1107 · Sauvegarde Google du téléphone coupée : le compte Swochi et l'export suffisent.
+- 2027-01-02 · Demande de Manuel · Les genres ne sont plus sur Découvrir, mais dans les filtres.

@@ -7,14 +7,16 @@ Une seule base React (`src/`), servie sur le web par Vercel et empaquetée pour 
 | Document | Contenu | Qui lit |
 |---|---|---|
 | `users/{uid}` | `email`, `username`, `listes` (les quatre listes, en entier), `amis` | soi |
-| `users/{uid}/suivi/{type_id}` | épisodes vus, dates, avis, revisionnages, `maj` | soi |
+| `users/{uid}/suivi/{type_id}` | épisodes vus, dates, avis, revisionnages, pause ou abandon, note privée (`memo`), `maj` | soi |
 | `users/{uid}/listesPerso/{id}` | nom, titres, `maj`, `supprimee` | soi |
+| `users/{uid}/titres/{0..15}` | titres par blocs, pour les grandes bibliothèques (`format: 2`) | soi |
+| `users/{uid}/sauvegarde/listes` | listes d'avant le passage aux blocs | soi |
 | `partage/{uid}` | copie de la liste À voir | soi et ses amis |
 | `usernames/{pseudo}` | `uid` | tout compte, par pseudo exact |
 | `friendRequests/{id}` | demande d'ami | les deux personnes |
 | `signalements/{id}` | problème signalé | personne depuis l'application |
 
-`listes` est un seul champ : il grossit avec la bibliothèque et finira par atteindre la limite de taille d'un document (SW-102).
+`listes` est un seul champ tant qu'il reste sous 600 000 caractères ; au-delà, les titres passent en blocs (`MIGRATION-TITRES.md`).
 
 ## Synchronisation
 
@@ -36,9 +38,11 @@ Même principe partout : un geste est noté sur l'appareil, puis envoyé dans un
 | `swochi_meta_listes_*`, `swochi_calendrier_*` | caches TMDB tirés des listes | effacés |
 | `swochi_guest_*`, `swochi_suivi_invite`, `swochi_listesPerso_invite` | mode invité, repris à la connexion | gardées |
 | `swochi_page`, `swochi_page_tv` | position dans Découvrir, pour un compte et des filtres | gardées |
-| `swochi_theme`, `swochi_filtres*`, `swochi_onboarded`, `swochi_rappels` | réglages de l'appareil | gardés |
+| `swochi_abonnements`, `swochi_tris`, `swochi_theme`, `swochi_filtres*`, `swochi_onboarded`, `swochi_rappels` | réglages de l'appareil | gardés |
 
 (1) S'il reste des gestes à envoyer, l'application tente l'envoi puis demande. Une session fermée sans que la personne l'ait voulu garde ces gestes.
+
+Sur le web, `public/sw.js` garde le site et les dernières affiches pour l'ouvrir sans réseau. L'application Android ne s'en sert pas.
 
 ## Widget Android
 
