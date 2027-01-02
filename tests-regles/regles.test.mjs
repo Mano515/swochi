@@ -54,6 +54,17 @@ test("le suivi reste privé", async () => {
   await refuse(setDoc(doc(bob, "users/alice/suivi/tv_2"), { id: 2 }));
 });
 
+test("les blocs de titres et leur sauvegarde restent privés", async () => {
+  for (const chemin of ["titres/3", "sauvegarde/listes"]) {
+    await setDoc(doc(alice, `users/alice/${chemin}`), { films: [film] });
+    assert.ok((await getDoc(doc(alice, `users/alice/${chemin}`))).exists());
+    for (const db of [bob, anonyme]) {
+      await refuse(getDoc(doc(db, `users/alice/${chemin}`)));
+      await refuse(setDoc(doc(db, `users/alice/${chemin}`), { films: [] }));
+    }
+  }
+});
+
 test("un pseudo exact se trouve, la liste des inscrits non", async () => {
   assert.equal((await getDoc(doc(eve, "usernames/alice"))).data().uid, "alice");
   await refuse(getDocs(collection(eve, "usernames")));

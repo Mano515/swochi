@@ -1,6 +1,6 @@
 /* ══════════════════════════════════════════════════
-   Synchro de users/{uid}.listes, champ unique que plusieurs appareils
-   modifient (et que la version 1.4 réécrit en entier).
+   Synchro des listes d'un compte, que plusieurs appareils modifient (et que la
+   version 1.4 réécrit en entier). Rangement des titres : blocsListes.js.
 
    `base`   : dernier état connu du serveur
    `listes` : ce que voit l'utilisateur = base + modifications pas encore envoyées
@@ -9,26 +9,61 @@
    change rien, un envoi dont la réponse s'est perdue peut donc repartir.
 ══════════════════════════════════════════════════ */
 
-import { doc, onSnapshot, runTransaction } from "firebase/firestore";
+import { deleteField, doc, onSnapshot, runTransaction } from "firebase/firestore";
 import { db } from "./firebase";
+import { blocDe, depuisBlocs, enBlocs, NB_BLOCS, refBloc, refBlocs, refSauvegarde, rejouerBloc, tropGros } from "./blocsListes";
 import { compacterListes, normaliserListes } from "./listes";
-import { differences, ecrireAttente, ecrireCopie, rejouer } from "./partage";
+import { differences, ecrireAttente, ecrireCopie, pourPartage, rejouer } from "./partage";
 import { creerReprise } from "./reprise";
 
 const DUREE_MAX_MS = 45000; // au-delà, l'envoi est tenu pour perdu et recommence
 
-/** Relit le compte, y rejoue `ops`, écrit ; rend les listes obtenues. */
-function rejouerEnLigne(uid, ops, estPerime) {
+const compacterOps = ops => ops.map(o => {
+  if (!o.liste) return o;
+  const [film] = compacterListes({ [o.liste]: [o.film] })[o.liste];
+  return { ...o, film };
+});
+
+/** Relit le compte, y rejoue `ops`, écrit ; rend les listes obtenues.
+    `connues` : dernier état connu ici, complété par l'écoute des blocs (format 2). */
+function rejouerEnLigne(uid, ops, connues, blocsPermis, estPerime) {
   return runTransaction(db, async tx => {
-    const ref = doc(db, "users", uid);
+    const ref = doc(db, "users", uid), partage = doc(db, "partage", uid);
     const snap = await tx.get(ref);
     if (estPerime()) throw new Error("envoi abandonné");
     if (!snap.exists()) throw new Error("compte introuvable");
-    const avant = normaliserListes(snap.data().listes);
+    const donnees = snap.data();
+
+    if (donnees.format === 2) {
+      // Ce qu'une ancienne version a posé dans `listes` depuis : des ajouts à reprendre.
+      const parCle = new Map(differences({}, normaliserListes(donnees.listes)).map(o => [o.cle, o]));
+      for (const o of ops) parCle.set(o.cle, o);
+      const toutes = compacterOps([...parCle.values()]);
+      const noms = [...new Set(toutes.map(o => blocDe(o.cle)))];
+      const [lu, ...blocs] = await Promise.all([tx.get(partage), ...noms.map(n => tx.get(refBloc(uid, n)))]);
+      if (estPerime()) throw new Error("envoi abandonné");
+      blocs.forEach((b, i) => {
+        if (!b.exists()) throw new Error("bloc introuvable");
+        tx.set(refBloc(uid, noms[i]), { films: rejouerBloc(b.data().films || [], toutes.filter(o => blocDe(o.cle) === noms[i])) });
+      });
+      if (donnees.listes) tx.update(ref, { listes: deleteField() });
+      const avant = { aVoir: lu.exists() ? lu.data().aVoir || [] : connues.aVoir };
+      const apres = rejouer(avant, toutes.map(o => (o.liste === "aVoir" ? o : { ...o, liste: null })));
+      if (!lu.exists() || differences(avant, { aVoir: apres.aVoir }).length) tx.set(partage, { aVoir: pourPartage(apres.aVoir) });
+      return compacterListes(rejouer(connues, toutes));
+    }
+
+    const avant = normaliserListes(donnees.listes);
     const apres = compacterListes(rejouer(avant, ops));
-    tx.update(ref, { listes: apres });
+    if (blocsPermis && tropGros(apres)) {
+      tx.set(refSauvegarde(uid), { listes: avant, le: Date.now() });
+      for (const [n, films] of Object.entries(enBlocs(apres))) tx.set(refBloc(uid, n), { films });
+      tx.update(ref, { format: 2, listes: deleteField() });
+    } else {
+      tx.update(ref, { listes: apres });
+    }
     // Listes privées et copie partagée partent ensemble : jamais l'une sans l'autre.
-    if (differences({ aVoir: avant.aVoir }, { aVoir: apres.aVoir }).length) tx.set(doc(db, "partage", uid), { aVoir: apres.aVoir });
+    if (differences({ aVoir: avant.aVoir }, { aVoir: apres.aVoir }).length) tx.set(partage, { aVoir: pourPartage(apres.aVoir) });
     return apres;
   });
 }
@@ -46,7 +81,9 @@ export function creerSynchroListes({ uid, username, base, ops = [], surDistant, 
   let encore = false;
   let arretee = false;
   let signale = false;
-  let desabonner = null;
+  let desabonner = null, desabonnerBlocs = null;
+  let blocsPermis = true;   // faux si les règles du serveur ne les connaissent pas encore
+  let aReprendre = false;   // une ancienne version a écrit dans `listes` après le passage aux blocs
   const reprise = creerReprise(() => envoyer());
 
   const attente = () => differences(confirmees, listes);
@@ -67,21 +104,34 @@ export function creerSynchroListes({ uid, username, base, ops = [], surDistant, 
     if (change) surDistant(listes);
   }
 
+  function recevoir(recue) {
+    if (envoi) envoi.recue = recue;
+    else if (differences(confirmees, recue).length) rebaser(recue);
+  }
+
+  function ecouterBlocs() {
+    desabonnerBlocs = onSnapshot(refBlocs(uid), { includeMetadataChanges: true }, snap => {
+      if (arretee || snap.metadata.fromCache || snap.metadata.hasPendingWrites || snap.size < NB_BLOCS) return;
+      recevoir(depuisBlocs(snap.docs.map(d => d.data().films || [])));
+    }, e => console.error("Écoute des titres :", e));
+  }
+
   async function envoyer() {
     if (arretee || !enLigne) return;
     if (envoi) { encore = true; return; }
     const aEnvoyer = attente();
-    if (!aEnvoyer.length) { reprise.fini(); return; }
+    if (!aEnvoyer.length && !aReprendre) { reprise.fini(); return; }
     const ceci = envoi = { ops: aEnvoyer, recue: null };
     encore = false;
     let minuteur;
     try {
       const obtenues = await Promise.race([
-        rejouerEnLigne(uid, aEnvoyer, () => arretee || envoi !== ceci),
+        rejouerEnLigne(uid, aEnvoyer, confirmees, blocsPermis, () => arretee || envoi !== ceci),
         new Promise((_, rejeter) => { minuteur = setTimeout(() => rejeter(new Error("envoi trop long")), DUREE_MAX_MS); }),
       ]);
       if (arretee) return;
       envoi = null;
+      aReprendre = false;
       signale = false;
       reprise.fini();
       rebaser(obtenues);
@@ -91,6 +141,7 @@ export function creerSynchroListes({ uid, username, base, ops = [], surDistant, 
     } catch (e) {
       if (arretee) return;
       envoi = null;
+      if (e?.code === "permission-denied" && blocsPermis) { blocsPermis = false; envoyer(); return; }
       console.error("Envoi des listes :", e);
       if (!signale) { signale = true; surEchec?.(); }
       reprise.echec();
@@ -114,17 +165,21 @@ export function creerSynchroListes({ uid, username, base, ops = [], surDistant, 
       rebaser(baseServeur);
       envoyer();
       desabonner?.();
+      desabonnerBlocs?.();
+      desabonnerBlocs = null;
       desabonner = onSnapshot(doc(db, "users", uid), { includeMetadataChanges: true }, snap => {
         if (arretee || snap.metadata.fromCache || snap.metadata.hasPendingWrites || !snap.exists()) return;
-        const recue = normaliserListes(snap.data().listes);
-        if (envoi) envoi.recue = recue;
-        else if (differences(confirmees, recue).length) rebaser(recue);
+        const donnees = snap.data();
+        if (donnees.format !== 2) { recevoir(normaliserListes(donnees.listes)); return; }
+        if (!desabonnerBlocs) ecouterBlocs();
+        if (donnees.listes) { aReprendre = true; envoyer(); }
       }, e => console.error("Écoute des listes :", e));
     },
     envoyer,
     arreter() {
       arretee = true;
       desabonner?.();
+      desabonnerBlocs?.();
       reprise.fini();
     },
   };

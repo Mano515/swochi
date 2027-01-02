@@ -6,6 +6,7 @@ import {
 } from "firebase/auth";
 import { collection, deleteDoc, doc, getDocsFromServer, query, where, writeBatch } from "firebase/firestore";
 import { auth, db } from "./firebase";
+import { refBlocs, refSauvegarde } from "./blocsListes";
 import { estNatif } from "./native";
 
 export const connexionParMotDePasse = user => Boolean(user?.providerData?.some(p => p.providerId === "password"));
@@ -33,14 +34,17 @@ async function supprimerTout(refs) {
 
 export async function supprimerDonnees(uid, username) {
   const demandes = collection(db, "friendRequests");
-  const [envoyees, recues, suivi, perso] = await Promise.all([
+  const [envoyees, recues, suivi, perso, titres] = await Promise.all([
     getDocsFromServer(query(demandes, where("fromUid", "==", uid))),
     getDocsFromServer(query(demandes, where("toUid", "==", uid))),
     getDocsFromServer(collection(db, "users", uid, "suivi")),
     getDocsFromServer(collection(db, "users", uid, "listesPerso")),
+    // Refusé tant que les règles ne connaissent pas ces blocs : il n'y en a alors aucun.
+    getDocsFromServer(refBlocs(uid)).catch(e => { if (e?.code === "permission-denied") return { docs: [] }; throw e; }),
   ]);
   await deleteDoc(doc(db, "partage", uid)); // plus personne ne lit la liste pendant la suite
-  await supprimerTout([...envoyees.docs, ...recues.docs, ...suivi.docs, ...perso.docs].map(d => d.ref));
+  await supprimerTout([...envoyees.docs, ...recues.docs, ...suivi.docs, ...perso.docs, ...titres.docs].map(d => d.ref));
+  if (titres.docs.length) await deleteDoc(refSauvegarde(uid));
   await supprimerTout([doc(db, "users", uid), ...(username ? [doc(db, "usernames", username)] : [])]);
 }
 

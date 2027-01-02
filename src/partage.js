@@ -95,6 +95,10 @@ export function effacerCopies(garderAttente = false) {
   } catch { /* stockage indisponible */ }
 }
 
+// Un seul document pour les amis : au-delà, seuls les ajouts les plus récents sont partagés.
+const MAX_PARTAGE = 3000;
+export const pourPartage = aVoir => aVoir.slice(-MAX_PARTAGE);
+
 // ─── Écritures ────────────────────────────────────────────────────────────────
 
 /** Aligne la liste des personnes autorisées à lire mon partage.
@@ -133,7 +137,7 @@ export async function retirerAmi(uid, amiUid) {
 export async function preparerPartage(uid, username, aVoir) {
   const pseudo = doc(db, "usernames", username);
   if (!(await getDoc(pseudo)).exists()) await setDoc(pseudo, { uid });
-  await setDoc(doc(db, "partage", uid), { aVoir });
+  await setDoc(doc(db, "partage", uid), { aVoir: pourPartage(aVoir) });
   await majAmis(uid); // en dernier : `amis` marque la préparation comme terminée
 }
 

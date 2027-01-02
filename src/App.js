@@ -18,6 +18,7 @@ import SplashScreen from "./SplashScreen";
 import Recherche    from "./Recherche";
 import { AvertissementSortie } from "./EtatSynchro";
 import { LISTES_VIDES, LISTE_DU_SWIPE, clesSwipesDe, compacterListes, fusionnerListes, normaliserListes, placer } from "./listes";
+import { lireListes } from "./blocsListes";
 import { creerSynchroListes } from "./listesSynchro";
 import { effacerCopies, lireAttente, lireCopie, majAmis, preparerPartage } from "./partage";
 import Suivi        from "./EcranSuivi";
@@ -391,21 +392,22 @@ function App() {
     const secours = setTimeout(ouvrirCopie, navigator.onLine === false ? 0 : DELAI_COPIE_MS);
 
     getDoc(doc(db, "users", user.uid))
+      .then(async snap => ({ snap, listes: await lireListes(user.uid, snap.data()) }))
       .catch(() => {
         if (annule || ouvrirCopie()) return null;
         setErreurUserData(true);
         afficherToast("Impossible de charger vos données. Vérifiez votre connexion.");
         return null;
       })
-      .then(async snap => {
+      .then(async lu => {
         clearTimeout(secours);
         if (annule) return;
-        if (!snap) { setLoadingUserData(false); return; }
+        if (!lu) { setLoadingUserData(false); return; }
+        const { snap, listes: listesBase } = lu;
         const depuisCopie = surCopieRef.current;
         majSurCopie(false);
 
         const aUnPseudo = snap.exists() && Boolean(snap.data().username);
-        const listesBase = normaliserListes(snap.exists() ? snap.data().listes : null);
 
         if (!aUnPseudo) {
           // Nouveau compte : on garde les swipes invité pour les sauvegarder
