@@ -3,6 +3,7 @@ import { IconeCroix, IconeCoeur, IconeOeil, IconePlay, IconeRecherche } from "./
 import { motion } from "framer-motion";
 import { cleMedia, normaliserMedia, typeDe } from "./filtres";
 import FicheFilm from "./FicheFilm";
+import { vibrer } from "./native";
 
 const KEY = process.env.REACT_APP_TMDB_KEY;
 
@@ -40,100 +41,52 @@ function LigneFilm({ film, listes, onAVoir, onEnCours, onPasInteresse, onDejaVu,
                  : (listes.dejavu || []).some(f => cleMedia(f) === cm)       ? "dejavu"
                  : null;
 
+  const details = [film.release_date?.slice(0, 4), film.vote_average > 0 && `★ ${film.vote_average.toFixed(1)}`].filter(Boolean).join(" · ");
+  const gestes = [
+    { cle: "non",  nom: `Ignorer ${film.title}`, Icone: IconeCroix, faire: onPasInteresse },
+    { cle: "vu",   nom: `Marquer ${film.title} comme déjà vu`, Icone: IconeOeil, faire: onDejaVu },
+    estSerie && onEnCours && { cle: "cours", nom: `Ajouter ${film.title} en cours`, Icone: IconePlay, faire: onEnCours },
+    { cle: "oui",  nom: `Ajouter ${film.title} à voir`, Icone: IconeCoeur, faire: onAVoir },
+  ].filter(Boolean);
+
   return (
-    <div
-      style={{
-        display: "flex", alignItems: "center", gap: "14px",
-        padding: "12px 0",
-        borderBottom: "1px solid var(--divider)",
-        cursor: "pointer",
-      }}
-      onClick={() => onOuvrirDetail(film)}
-    >
-      {/* Affiche */}
-      <div style={{
-        width: "52px", height: "78px", flexShrink: 0,
-        borderRadius: "var(--r-xs)", overflow: "hidden",
-        background: "var(--surface-3)",
-        boxShadow: "0 2px 8px rgba(0,0,0,0.35)",
-      }}>
+    <li className="resultat">
+      <button type="button" className="resultat-ouvrir" aria-label={`Ouvrir ${film.title}${details ? `, ${details}` : ""}`} onClick={() => onOuvrirDetail(film)}>
         {film.poster_path
-          ? <img src={`https://image.tmdb.org/t/p/w92${film.poster_path}`} alt="" style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
-          : <div style={{ width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "var(--t-xl)" }}>{estSerie ? "📺" : "🎬"}</div>
-        }
-      </div>
-
-      {/* Texte */}
-      <div style={{ flex: 1, minWidth: 0 }}>
-        <p style={{ margin: "0 0 3px", fontWeight: "600", fontSize: "var(--t-md)", color: "var(--text)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-          {film.title}
-        </p>
-        <div style={{ display: "flex", alignItems: "center", gap: "6px", margin: "0 0 6px", fontSize: "var(--t-xs)", color: "var(--text-3)", flexWrap: "wrap" }}>
-          <span style={{
-            background: estSerie ? "var(--accent-doux)" : "var(--surface-2)",
-            color: estSerie ? "var(--accent-txt)" : "var(--text-3)",
-            border: `1px solid ${estSerie ? "rgb(var(--accent-rvb) / 0.25)" : "var(--border)"}`,
-            borderRadius: "var(--r-pill)",
-            padding: "1px 7px",
-            fontSize: "11px",
-            fontWeight: "700",
-          }}>
-            {estSerie ? "Série" : "Film"}
-          </span>
-          <span>
-            {[film.release_date?.slice(0, 4), film.vote_average > 0 && `★ ${film.vote_average.toFixed(1)}`].filter(Boolean).join(" · ")}
-          </span>
+          ? <img src={`https://image.tmdb.org/t/p/w92${film.poster_path}`} alt="" loading="lazy" decoding="async" />
+          : <span className="resultat-sans-affiche">{estSerie ? "📺" : "🎬"}</span>}
+        <span className="resultat-texte">
+          <strong>{film.title}</strong>
+          <small><span className={`resultat-type${estSerie ? " resultat-type--serie" : ""}`}>{estSerie ? "Série" : "Film"}</span> {details}</small>
+          {dansList && <span><ListeBadge liste={dansList} /></span>}
+        </span>
+      </button>
+      {!dansList && (
+        <div className="resultat-gestes">
+          {gestes.map(({ cle, nom, Icone, faire }) => (
+            <button key={cle} type="button" className={`geste geste--${cle}`} aria-label={nom} onClick={() => { vibrer("leger"); faire(film); }}><Icone taille={19} /></button>
+          ))}
         </div>
-        {dansList
-          ? <ListeBadge liste={dansList} />
-          : (
-            <div style={{ display: "flex", alignItems: "center", gap: "8px" }} onClick={e => e.stopPropagation()}>
-              <button
-                onClick={() => onPasInteresse(film)}
-                aria-label={`Ignorer ${film.title}`}
-                style={{ ...miniVoteBtn, background: "linear-gradient(145deg, #ff6467, #dc2626)", boxShadow: "0 4px 12px rgba(239,68,68,0.28)" }}
-              ><IconeCroix taille={16} /></button>
-              <button
-                onClick={() => onDejaVu(film)}
-                aria-label={`Marquer ${film.title} comme déjà vu`}
-                style={{ ...miniVoteBtn, background: "linear-gradient(145deg, #4f95ff, #2563eb)", boxShadow: "0 4px 12px rgba(37,99,235,0.28)" }}
-              ><IconeOeil taille={16} /></button>
-              {estSerie && onEnCours && (
-                <button
-                  onClick={() => onEnCours(film)}
-                  aria-label={`Ajouter ${film.title} en cours`}
-                  style={{ ...miniVoteBtn, background: "linear-gradient(145deg, #fbbf24, #d97706)", boxShadow: "0 4px 12px rgba(245,158,11,0.32)" }}
-                ><IconePlay taille={15} /></button>
-              )}
-              <button
-                onClick={() => onAVoir(film)}
-                aria-label={`Ajouter ${film.title} à voir`}
-                style={{ ...miniVoteBtn, background: "linear-gradient(145deg, #28db6b, #14a04b)", boxShadow: "0 4px 12px rgba(34,197,94,0.32)" }}
-              ><IconeCoeur taille={16} /></button>
-            </div>
-          )
-        }
-      </div>
-
-      {/* Flèche */}
-      <span style={{ color: "var(--text-4)", fontSize: "var(--t-md)", flexShrink: 0 }}>›</span>
-    </div>
+      )}
+    </li>
   );
 }
 
-const miniVoteBtn = {
-  width: "38px",
-  height: "38px",
-  borderRadius: "50%",
-  border: "none",
-  color: "#fff",
-  display: "inline-flex",
-  alignItems: "center",
-  justifyContent: "center",
-  cursor: "pointer",
-  flexShrink: 0,
-  WebkitTapHighlightColor: "transparent",
-};
+// Recherches récentes : sur cet appareil, effacées à la déconnexion.
+const CLE_RECENTES = "swochi_recherches";
+const lireRecentes = () => { try { return JSON.parse(localStorage.getItem(CLE_RECENTES)) || []; } catch { return []; } };
+function noterRecente(texte) {
+  const t = texte.trim();
+  if (t.length < 2) return;
+  const suite = [t, ...lireRecentes().filter(x => x.toLowerCase() !== t.toLowerCase())].slice(0, 8);
+  try { localStorage.setItem(CLE_RECENTES, JSON.stringify(suite)); } catch { /* plein : sans importance */ }
+}
+
+let tendances = null; // une seule lecture par ouverture de l'application
+const chargerTendances = () => (tendances ||= fetch(`https://api.themoviedb.org/3/trending/all/week?api_key=${KEY}&language=fr-FR`)
+  .then(r => { if (!r.ok) throw new Error(`TMDB ${r.status}`); return r.json(); })
+  .then(d => (d.results || []).filter(x => x.media_type !== "person" && x.poster_path).map(x => normaliserMedia(x, x.media_type)))
+  .catch(() => { tendances = null; return []; }));
 
 /* ── Composant principal Recherche ── */
 export default function Recherche({ onFermer, listes, onAVoir, onEnCours, onPasInteresse, onDejaVu, retourEnfantRef }) {
@@ -147,11 +100,34 @@ export default function Recherche({ onFermer, listes, onAVoir, onEnCours, onPasI
   const [suite, setSuite]             = useState(null);  // numéro de la prochaine page
   const [essai, setEssai]             = useState(0);
   const [essaiSuite, setEssaiSuite]   = useState(0);
+  const [recentes, setRecentes]       = useState(lireRecentes);
+  const [enVue, setEnVue]             = useState([]);
   const finRef   = useRef(null);
   const inputRef = useRef(null);
   const timer    = useRef(null);
 
   useEffect(() => { setTimeout(() => inputRef.current?.focus(), 50); }, []);
+
+  useEffect(() => {
+    let parti = false;
+    chargerTendances().then(l => { if (!parti) setEnVue(l); });
+    return () => { parti = true; };
+  }, []);
+
+  // Échap ferme la fiche d'abord (elle s'en charge), la recherche ensuite.
+  useEffect(() => {
+    if (filmDetail) return undefined;
+    const surTouche = e => { if (e.key === "Escape") onFermer(); };
+    window.addEventListener("keydown", surTouche);
+    return () => window.removeEventListener("keydown", surTouche);
+  }, [filmDetail, onFermer]);
+
+  const ouvrir = f => { if (query) noterRecente(query); setFilmDetail(f); };
+  const ligne = film => (
+    <LigneFilm key={cleMedia(film)} film={film} listes={listes} onAVoir={retenir(onAVoir)} onEnCours={onEnCours && retenir(onEnCours)}
+      onPasInteresse={retenir(onPasInteresse)} onDejaVu={retenir(onDejaVu)} onOuvrirDetail={ouvrir} />
+  );
+  function retenir(faire) { return f => { if (query) noterRecente(query); faire(f); }; }
 
   // Sans affiche : gardés, mais après les autres.
   async function chercher(page, signal) {
@@ -232,6 +208,9 @@ export default function Recherche({ onFermer, listes, onAVoir, onEnCours, onPasI
         exit={{ opacity: 0, y: -8 }}
         transition={{ duration: 0.18 }}
         onClick={e => e.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Recherche"
         style={{
           width: "100%",
           maxWidth: "600px",
@@ -263,7 +242,9 @@ export default function Recherche({ onFermer, listes, onAVoir, onEnCours, onPasI
               <span style={{ color: "var(--text-3)", display: "flex", flexShrink: 0 }}><IconeRecherche taille={18} /></span>
               <input
                 ref={inputRef}
-                type="text"
+                type="search"
+                enterKeyHint="search"
+                aria-label="Chercher un film ou une série"
                 placeholder="Film, série…"
                 value={query}
                 onChange={e => setQuery(e.target.value)}
@@ -273,7 +254,7 @@ export default function Recherche({ onFermer, listes, onAVoir, onEnCours, onPasI
                 }}
               />
               {query && (
-                <button onClick={() => setQuery("")} style={{ background: "var(--surface-3)", border: "none", color: "var(--text-3)", width: "26px", height: "26px", borderRadius: "50%", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }} aria-label="Effacer la recherche"><IconeCroix taille={12} /></button>
+                <button onClick={() => setQuery("")} style={{ background: "var(--surface-3)", border: "none", color: "var(--text-2)", width: "36px", height: "36px", borderRadius: "50%", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }} aria-label="Effacer la recherche"><IconeCroix taille={12} /></button>
               )}
             </div>
             <button
@@ -282,30 +263,10 @@ export default function Recherche({ onFermer, listes, onAVoir, onEnCours, onPasI
             >Annuler</button>
           </div>
 
-          <div role="group" aria-label="Filtrer par type" style={{ display: "flex", gap: "6px" }}>
-            {FILTRES_RECHERCHE.map(opt => {
-              const actif = filtreType === opt.key;
-              return (
-                <button
-                  key={opt.key}
-                  type="button"
-                  aria-pressed={actif}
-                  onClick={() => setFiltreType(opt.key)}
-                  style={{
-                    background: actif ? "var(--accent)" : "var(--surface-2)",
-                    color: actif ? "#fff" : "var(--text-2)",
-                    border: `1px solid ${actif ? "var(--accent)" : "var(--border)"}`,
-                    borderRadius: "var(--r-pill)",
-                    padding: "7px 14px",
-                    fontSize: "var(--t-xs)",
-                    fontWeight: actif ? "700" : "600",
-                    cursor: "pointer",
-                  }}
-                >
-                  {opt.label}
-                </button>
-              );
-            })}
+          <div role="group" aria-label="Filtrer par type" className="puces" style={{ margin: 0 }}>
+            {FILTRES_RECHERCHE.map(opt => (
+              <button key={opt.key} type="button" className="puce puce--pleine" aria-pressed={filtreType === opt.key} onClick={() => setFiltreType(opt.key)}>{opt.label}</button>
+            ))}
           </div>
         </div>
 
@@ -315,10 +276,20 @@ export default function Recherche({ onFermer, listes, onAVoir, onEnCours, onPasI
           paddingBottom: "calc(var(--s-5) + env(safe-area-inset-bottom))",
         }}>
           {!query && (
-            <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: "80px 32px", gap: "12px", textAlign: "center" }}>
-              <span style={{ fontSize: "48px" }}>🎬</span>
-              <p style={{ margin: 0, fontSize: "var(--t-md)", fontWeight: "600", color: "var(--text)" }}>Cherche un film ou une série</p>
-              <p style={{ margin: 0, fontSize: "var(--t-sm)", color: "var(--text-3)", lineHeight: "1.6" }}>Tape un titre pour trouver n'importe quel film ou série et l'ajouter à ta liste.</p>
+            <div className="recherche-accueil">
+              {recentes.length > 0 && (
+                <section aria-label="Recherches récentes">
+                  <div className="recherche-tete">
+                    <h2 className="suivi-titre">Récentes</h2>
+                    <button type="button" className="accueil-lien" onClick={() => { localStorage.removeItem(CLE_RECENTES); setRecentes([]); }}>Effacer</button>
+                  </div>
+                  <div className="puces">
+                    {recentes.map(r => <button key={r} type="button" className="puce" onClick={() => setQuery(r)}>{r}</button>)}
+                  </div>
+                </section>
+              )}
+              {enVue.length > 0 && <h2 className="suivi-titre">En ce moment</h2>}
+              <ul className="resultats">{enVue.map(ligne)}</ul>
             </div>
           )}
 
@@ -348,18 +319,7 @@ export default function Recherche({ onFermer, listes, onAVoir, onEnCours, onPasI
               <p style={{ margin: "12px 0 4px", fontSize: "var(--t-xs)", color: "var(--text-3)", fontWeight: "600", letterSpacing: "0.5px" }}>
                 {resultats.length}{suite ? " premiers résultats" : ` résultat${resultats.length > 1 ? "s" : ""}`}
               </p>
-              {resultats.map(film => (
-                <LigneFilm
-                  key={cleMedia(film)}
-                  film={film}
-                  listes={listes}
-                  onAVoir={f => { onAVoir(f); }}
-                  onEnCours={onEnCours ? (f => { onEnCours(f); }) : undefined}
-                  onPasInteresse={f => { onPasInteresse(f); }}
-                  onDejaVu={f => { onDejaVu(f); }}
-                  onOuvrirDetail={setFilmDetail}
-                />
-              ))}
+              <ul className="resultats">{resultats.map(ligne)}</ul>
               {suite && <div ref={finRef} className="recherche-erreur">
                 {erreur === "suite" && <button type="button" className="suivi-btn" onClick={() => { setErreur(null); setEssaiSuite(n => n + 1); }}>Charger la suite</button>}
               </div>}

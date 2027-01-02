@@ -9,6 +9,12 @@ import {
   chargerSaison, estDiffuse, estVu, formaterJour, jourLocal, nbVusSaison, plusAvance, useSuiviContexte,
 } from "./suiviDonnees";
 
+const ETATS = [
+  { cle: "",        libelle: "Je la suis" },
+  { cle: "pause",   libelle: "En pause" },
+  { cle: "abandon", libelle: "Abandonnée" },
+];
+
 /** Date modifiable : le champ natif couvre le libellé, donc l'appui ouvre le calendrier du téléphone. */
 export function ChampDate({ valeur, onChange, etiquette, vide = "Ajouter la date" }) {
   return (
@@ -44,7 +50,7 @@ export function Revisionnages({ dates = [], vuLe, quoi, onChange }) {
   );
 }
 
-export default function SuiviEpisodes({ serie, details }) {
+export default function SuiviEpisodes({ serie, details, listes: ranges }) {
   const suivi = useSuiviContexte();
   const entree = suivi?.entrees[cleMedia(serie)];
   const vus = entree?.vus;
@@ -123,6 +129,14 @@ export default function SuiviEpisodes({ serie, details }) {
             <button type="button" className="suivi-btn suivi-btn--plein" disabled={occupe} onClick={marquerAvant}>Oui, déjà vus</button>
             <button type="button" className="suivi-btn" onClick={() => setPropose(null)}>Non</button>
           </div>
+        </div>
+      )}
+
+      {ranges?.enCours.some(s => cleMedia(s) === cleMedia(serie)) && (
+        <div role="group" aria-label="Où en est cette série" className="segments segments--discret" style={{ marginBottom: "8px" }}>
+          {ETATS.map(e => (
+            <button key={e.cle} type="button" aria-pressed={(entree?.etat || "") === e.cle} onClick={() => { vibrer("leger"); suivi.changerEtat(serie, e.cle); }}>{e.libelle}</button>
+          ))}
         </div>
       )}
 

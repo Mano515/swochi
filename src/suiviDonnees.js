@@ -11,12 +11,13 @@
      notes   : { "2": { "s": "aime", "5": "adore" } }   avis par épisode, « s » pour la saison
      revus   : { "2": { "5": ["2026-12-31"] } }         visionnages suivants d'un épisode
      revusLe : ["2026-12-31"]                           visionnages suivants d'un film
+     etat    : "pause" | "abandon"                      série En cours mise de côté ; cocher un épisode l'efface
    Ils restent si on décoche un épisode, mais ne comptent plus.
 
    La copie locale et l'envoi vers Firestore sont dans synchro.js.
 ══════════════════════════════════════════════════ */
 
-import { createContext, useCallback, useContext, useMemo } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { cleMedia, typeDe } from "./filtres";
 import { fusionnerDistant, useSynchro } from "./synchro";
 
@@ -31,6 +32,18 @@ const DUREE_CACHE_MS = 6 * 60 * 60 * 1000;
 export function jourLocal(d = new Date()) {
   const deux = n => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${deux(d.getMonth() + 1)}-${deux(d.getDate())}`;
+}
+
+/** Le jour d'aujourd'hui, qui change tout seul après minuit ou au retour dans l'application. */
+export function useJour() {
+  const [jour, setJour] = useState(jourLocal());
+  useEffect(() => {
+    const verifier = () => setJour(jourLocal());
+    const minuteur = setInterval(verifier, 60000);
+    document.addEventListener("visibilitychange", verifier);
+    return () => { clearInterval(minuteur); document.removeEventListener("visibilitychange", verifier); };
+  }, []);
+  return jour;
 }
 
 export function formaterJour(jour) {
@@ -206,11 +219,12 @@ export function useSuivi(uid, surErreur) {
     importer,
     renvoyer,
     nbAttente,
-    marquer:   (serie, episodes, date) => modifier(serie, b => ({ vus: ajouterVus(b.vus, episodes, date) })),
+    marquer:   (serie, episodes, date) => modifier(serie, b => ({ vus: ajouterVus(b.vus, episodes, date), ...(b.etat ? { etat: "" } : {}) })),
     demarquer: (serie, episodes)       => modifier(serie, b => ({ vus: retirerVus(b.vus, episodes) })),
     daterEpisode: (serie, saison, episode, date) => modifier(serie, b => ({
       vus: { ...(b.vus || {}), [saison]: { ...(b.vus?.[saison] || {}), [episode]: date } },
     })),
+    changerEtat: (serie, etat) => modifier(serie, () => ({ etat })),
     daterFilm: (film, date) => modifier(film, () => ({ vuLe: date })),
     noter: (serie, saison, episode, avis) => modifier(serie, b => ({ notes: poser(b.notes, saison, episode, avis) })),
     /** Remplace les dates des visionnages suivants (épisode ou film). */

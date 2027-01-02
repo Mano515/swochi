@@ -90,7 +90,7 @@ export function effacerCopies(garderAttente = false) {
       else if (/^swochi_(listes_attente|suivi|listesPerso)_/.test(cle) && !cle.endsWith("_invite")) {
         const nonEnvoye = cle.startsWith("swochi_listes_attente_") || /"attente":true/.test(localStorage.getItem(cle));
         if (!garderAttente || !nonEnvoye) localStorage.removeItem(cle);
-      } else if (!garderAttente && /^swochi_(meta_listes|calendrier)_/.test(cle)) localStorage.removeItem(cle); // caches tirés des listes
+      } else if (!garderAttente && /^swochi_(meta_listes_|calendrier_|saisons_|recherches$)/.test(cle)) localStorage.removeItem(cle); // caches tirés des listes
     }
   } catch { /* stockage indisponible */ }
 }

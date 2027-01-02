@@ -3,12 +3,14 @@
 import { useEffect, useMemo, useState } from "react";
 import { bilanAnnee, dessinerBilan } from "./bilan";
 import FicheFilm from "./FicheFilm";
-import { typeDe } from "./filtres";
+import { simplifier, typeDe } from "./filtres";
+import { IconeRecherche } from "./Icones";
 import { anneesDe, formaterTemps, parJour, statistiques, titresAMesurer, visionnages } from "./journalDonnees";
 import { partagerFichier } from "./partagerFichier";
 import { useMetaListes } from "./metaListes";
 import { useSuiviContexte } from "./suiviDonnees";
 
+const TYPES = [{ cle: "tout", libelle: "Tous" }, { cle: "movie", libelle: "Films" }, { cle: "tv", libelle: "Séries" }];
 const PAS = 30; // jours affichés à la fois
 const pluriel = (n, mot) => `${n.toLocaleString("fr-FR")} ${mot}${n > 1 ? "s" : ""}`;
 const nomMois = (cle, format) => new Date(Number(cle.slice(0, 4)), Number(cle.slice(5, 7)) - 1, 1).toLocaleDateString("fr-FR", format);
@@ -21,11 +23,17 @@ export default function Journal({ listes, genres, retourEnfantRef }) {
   const annee = choix === undefined ? annees[0] ?? null : choix;
   const [nbJours, setNbJours] = useState(PAS);
   const [detail, setDetail] = useState(null);
+  const [type, setType] = useState("tout");
+  const [recherche, setRecherche] = useState("");
 
   const aMesurer = useMemo(() => titresAMesurer(listes, entrees), [listes, entrees]);
   const { metas, etat, reessayer } = useMetaListes(aMesurer, true);
   const stats = useMemo(() => statistiques(vues, listes, entrees, metas, annee), [vues, listes, entrees, metas, annee]);
-  const jours = useMemo(() => parJour(annee ? vues.filter(v => v.date.startsWith(`${annee}-`)) : vues), [vues, annee]);
+  const jours = useMemo(() => {
+    const cherche = simplifier(recherche);
+    return parJour(vues.filter(v => (!annee || v.date.startsWith(`${annee}-`))
+      && (type === "tout" || typeDe(v.film) === type) && simplifier(v.film.title).includes(cherche)));
+  }, [vues, annee, type, recherche]);
 
   if (aMesurer.length === 0) return (
     <div className="suivi-vide">
@@ -37,7 +45,7 @@ export default function Journal({ listes, genres, retourEnfantRef }) {
   let moisCourant = "";
   return (
     <div style={{ width: "100%" }}>
-      <FicheFilm film={detail} suiviEpisodes={Boolean(detail) && typeDe(detail) === "tv"} onClose={() => setDetail(null)} retourEnfantRef={retourEnfantRef} />
+      <FicheFilm film={detail} suiviEpisodes onClose={() => setDetail(null)} retourEnfantRef={retourEnfantRef} />
 
       <div role="group" aria-label="Période" className="periodes">
         {[null, ...annees].map(a => (
@@ -57,7 +65,19 @@ export default function Journal({ listes, genres, retourEnfantRef }) {
         {!annee && <p className="suivi-note">Les films de Déjà vu sans date comptent dans le total. Une série compte par épisodes cochés.</p>}
       </section>
 
-      {annee && jours.length > 0 && !etat.enCours && <Bilan key={annee} calculer={() => bilanAnnee(vues, metas, genres, annee)} annee={annee} />}
+      {annee && !etat.enCours && <Bilan key={annee} calculer={() => bilanAnnee(vues, metas, genres, annee)} annee={annee} />}
+
+      {vues.length > 0 && (
+        <>
+          <label className="filtre-nom">
+            <IconeRecherche taille={17} />
+            <input type="search" enterKeyHint="search" value={recherche} onChange={e => { setRecherche(e.target.value); setNbJours(PAS); }} placeholder="Chercher dans le journal" aria-label="Chercher dans le journal" />
+          </label>
+          <div role="group" aria-label="Filtrer le journal" className="puces">
+            {TYPES.map(t => <button key={t.cle} type="button" className="puce puce--pleine" aria-pressed={type === t.cle} onClick={() => { setType(t.cle); setNbJours(PAS); }}>{t.libelle}</button>)}
+          </div>
+        </>
+      )}
 
       {jours.slice(0, nbJours).map(({ date, lignes }) => {
         const mois = nomMois(date, { month: "long", year: "numeric" });
@@ -81,7 +101,7 @@ export default function Journal({ listes, genres, retourEnfantRef }) {
         );
       })}
       {jours.length > nbJours && <button type="button" className="suivi-btn" style={{ width: "100%", marginTop: "12px" }} onClick={() => setNbJours(n => n + PAS)}>Voir plus</button>}
-      {jours.length === 0 && <p className="suivi-note">Aucun visionnage daté pour l'instant.</p>}
+      {jours.length === 0 && <p className="suivi-note">{recherche || type !== "tout" ? "Rien dans le journal pour cette recherche." : "Aucun visionnage daté pour l'instant."}</p>}
     </div>
   );
 }

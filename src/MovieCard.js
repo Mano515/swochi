@@ -36,8 +36,11 @@ const MovieCard = forwardRef(function MovieCard({ film, onSwipe, isTop, retourEn
   const timerRef    = useRef(null);
   const tapStartRef = useRef(null);
 
+  // Écran quitté pendant l'envol : le vote est déjà fait, il est noté tout de suite.
+  const voteRef = useRef(null);
   useEffect(() => () => {
-    if (timerRef.current) clearTimeout(timerRef.current);
+    clearTimeout(timerRef.current);
+    voteRef.current?.();
   }, []);
 
   // Charge les scènes TMDB de la carte du dessus pour le tap gauche/droite.
@@ -104,7 +107,8 @@ const MovieCard = forwardRef(function MovieCard({ film, onSwipe, isTop, retourEn
     vibrerSucces();
     animate(x, targets[direction].x, { type: "spring", damping: 22, stiffness: 180 });
     animate(y, targets[direction].y, { type: "spring", damping: 22, stiffness: 180 });
-    timerRef.current = setTimeout(() => onSwipe(direction), 260);
+    voteRef.current = () => { voteRef.current = null; onSwipe(direction); };
+    timerRef.current = setTimeout(() => voteRef.current?.(), 260);
   }
 
   function handleKeyDown(e) {
@@ -166,7 +170,7 @@ const MovieCard = forwardRef(function MovieCard({ film, onSwipe, isTop, retourEn
     <motion.div
       ref={cardRef}
       role="article"
-      aria-label={`${film.title}. Utilisez les flèches du clavier pour swiper, Entrée pour voir les détails.`}
+      aria-label={`${film.title}. Flèches du clavier pour swiper, Entrée pour voir les détails.`}
       tabIndex={0}
       onKeyDown={handleKeyDown}
       style={{
@@ -284,7 +288,7 @@ const MovieCard = forwardRef(function MovieCard({ film, onSwipe, isTop, retourEn
                 background: "rgba(255,255,255,0.18)",
                 border: "1px solid rgba(255,255,255,0.34)",
                 backdropFilter: "blur(8px)", WebkitBackdropFilter: "blur(8px)",
-                color: "#fff", fontSize: "11px", fontWeight: "800",
+                color: "#fff", fontSize: "var(--t-2xs)", fontWeight: "800",
                 letterSpacing: "0.06em", textTransform: "uppercase",
                 borderRadius: "var(--r-pill)", padding: "2px 8px",
               }}>

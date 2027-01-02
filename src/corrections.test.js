@@ -6,7 +6,7 @@ import { FILTRES_DEFAUT, compterResultats, paramsDiscover, simplifier } from './
 import { placer } from './listes';
 import { regrouper } from './lectureImport';
 import { fusionnerImport, titresDeSauvegarde } from './importDonnees';
-import { regrouperPlateformes } from './FicheFilm';
+import { regrouperPlateformes } from './detailsMedia';
 
 jest.mock('./firebase', () => ({ auth: {}, db: {} }));
 jest.mock('firebase/auth', () => ({}));

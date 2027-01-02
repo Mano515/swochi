@@ -1,6 +1,7 @@
 import { cleMedia, typeDe } from "./filtres";
 import MesDonnees from "./MesDonnees";
 import EtatSynchro from "./EtatSynchro";
+import Reglages from "./Reglages";
 
 /* ── Portrait de goûts ────────────────────────────
    Tout se calcule sur les listes déjà en mémoire :
@@ -37,7 +38,7 @@ function portrait(films, genres) {
   return { tops, decennie, moyenne, total: films.length };
 }
 
-function Profil({ username, user, listes: listesBrut, genres = [], isGuest, onSeConnecter, onImporter, enAttente = 0, onRenvoyer }) {
+function Profil({ username, user, listes: listesBrut, genres = [], isGuest, onSeConnecter, onSeDeconnecter, onImporter, enAttente = 0, onRenvoyer }) {
   const listes = {
     aVoir:        listesBrut?.aVoir || [],
     enCours:      listesBrut?.enCours || [],
@@ -68,7 +69,7 @@ function Profil({ username, user, listes: listesBrut, genres = [], isGuest, onSe
           </div>
         </div>
 
-        <StatsCard label="Cette session" totalSwipes={totalSwipes} nbFilms={nbFilms} nbSeries={nbSeries} listes={listes} />
+        <StatsCard label="Mes stats" totalSwipes={totalSwipes} nbFilms={nbFilms} nbSeries={nbSeries} listes={listes} />
 
         <div style={{
           background: "var(--accent-doux)", border: "1px solid rgb(var(--accent-rvb) / 0.2)",
@@ -87,6 +88,7 @@ function Profil({ username, user, listes: listesBrut, genres = [], isGuest, onSe
           }}>Créer un compte →</button>
         </div>
 
+        <Reglages />
         <MesDonnees user={null} username={null} listes={listes} onImporter={onImporter} />
       </div>
     );
@@ -138,7 +140,8 @@ function Profil({ username, user, listes: listesBrut, genres = [], isGuest, onSe
                 {f.poster_path ? (
                   <img
                     src={`https://image.tmdb.org/t/p/w185${f.poster_path}`}
-                    alt={f.title}
+                    alt=""
+                    loading="lazy"
                     style={{ width: "74px", height: "111px", objectFit: "cover", borderRadius: "var(--r-xs)", display: "block", boxShadow: "var(--shadow-sm)" }}
                   />
                 ) : (
@@ -146,7 +149,7 @@ function Profil({ username, user, listes: listesBrut, genres = [], isGuest, onSe
                     {typeDe(f) === "tv" ? "📺" : "🎬"}
                   </div>
                 )}
-                <p style={{ margin: "5px 0 0", fontSize: "11px", color: "var(--text-2)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                <p style={{ margin: "5px 0 0", fontSize: "var(--t-2xs)", color: "var(--text-2)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                   {f.title}
                 </p>
               </div>
@@ -158,6 +161,7 @@ function Profil({ username, user, listes: listesBrut, genres = [], isGuest, onSe
       {/* Portrait de goûts */}
       <PortraitCard portrait={portrait(filmsAimes, genres)} />
 
+      <Reglages onSeDeconnecter={onSeDeconnecter} />
       <MesDonnees user={user} username={username} listes={listes} onImporter={onImporter} />
 
     </div>
@@ -172,7 +176,7 @@ function StatsCard({ label, totalSwipes, nbFilms, nbSeries, listes }) {
     }}>
       <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: "8px", marginBottom: "18px", flexWrap: "wrap" }}>
         <p style={{ margin: 0, color: "var(--text-3)", fontSize: "var(--t-xs)", fontWeight: "700", letterSpacing: "1.2px", textTransform: "uppercase" }}>
-          {label} · {totalSwipes} swipé{totalSwipes > 1 ? "s" : ""}
+          {label} · {totalSwipes} titre{totalSwipes > 1 ? "s" : ""}
         </p>
         {nbSeries > 0 && (
           <p style={{ margin: 0, color: "var(--text-3)", fontSize: "var(--t-xs)" }}>

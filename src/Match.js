@@ -313,6 +313,9 @@ function VueAjouter({ myUid, myUsername, onRetour }) {
           }}>@</span>
           <input
             type="text"
+            aria-label="Pseudo de ton ami"
+            autoCapitalize="none"
+            autoCorrect="off"
             placeholder="pseudo de ton ami"
             value={pseudo.replace(/^@/, "")}
             onChange={e => setPseudo(e.target.value.replace(/^@/, ""))}
@@ -353,12 +356,12 @@ function VueAjouter({ myUid, myUsername, onRetour }) {
           )}
           {resultat.etat === "erreur" && (
             <p style={{ color: "var(--red-txt)", margin: 0, fontSize: "var(--t-sm)" }}>
-              Une erreur est survenue, réessaie. (détails dans la console)
+              La recherche n'a pas abouti. Réessaie.
             </p>
           )}
           {resultat.etat === "permission" && (
             <p style={{ color: "var(--amber-txt)", margin: 0, fontSize: "var(--t-sm)" }}>
-              Accès refusé par Firestore. Vérifie ta connexion ou les règles de sécurité.
+              Recherche impossible pour l'instant. Vérifie ta connexion puis réessaie.
             </p>
           )}
           {resultat.etat === "ami" && (
@@ -387,7 +390,7 @@ function VueAjouter({ myUid, myUsername, onRetour }) {
               <div>
                 <p style={{ margin: "0 0 2px", fontWeight: "700", color: "var(--text)" }}>@{resultat.username}</p>
                 <p style={{ margin: 0, color: "var(--blue-txt)", fontSize: "var(--t-sm)" }}>
-                  Il t'a déjà envoyé une demande — accepte-la dans tes demandes reçues
+                  Cette personne t'a déjà envoyé une demande. Accepte-la dans tes demandes reçues.
                 </p>
               </div>
             </div>
@@ -512,7 +515,7 @@ function VueComparer({ ami, listesUser, onRetour, retourEnfantRef }) {
                   ? <>@{ami.username} doit ouvrir Swochi une fois pour partager sa liste « À voir » avec toi.</>
                   : indisponible === "reseau"
                     ? "Impossible de charger sa liste. Vérifie ta connexion puis réessaie."
-                    : <>Aucun titre en commun pour l'instant.<br />Swipez plus tous les deux !</>}
+                    : <>Aucun titre en commun pour l'instant.<br />Ajoutez chacun des titres à voir !</>}
               </p>
             </div>
           ) : (
@@ -547,8 +550,9 @@ function VueComparer({ ami, listesUser, onRetour, retourEnfantRef }) {
                           color: actif ? "#fff" : "var(--text-2)",
                           border: `1px solid ${actif ? "var(--accent)" : "var(--border)"}`,
                           borderRadius: "var(--r-pill)",
-                          padding: "6px 14px",
-                          fontSize: "var(--t-xs)",
+                          padding: "0 18px",
+                          minHeight: "var(--touch)",
+                          fontSize: "var(--t-sm)",
                           fontWeight: actif ? "700" : "600",
                           cursor: "pointer",
                         }}
@@ -568,7 +572,7 @@ function VueComparer({ ami, listesUser, onRetour, retourEnfantRef }) {
                 width: "100%", marginBottom: "12px", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: "7px", 
                 boxShadow: "0 4px 14px rgba(245,158,11,0.3)",
               }}>
-                <IconeDe taille={18} /> {filmTire ? "Retirer au sort" : "Choisir au sort"}
+                <IconeDe taille={18} /> {filmTire ? "Tirer un autre titre" : "Choisir au sort"}
               </button>
 
               {filmTire && (
@@ -640,7 +644,7 @@ function VueComparer({ ami, listesUser, onRetour, retourEnfantRef }) {
                             display: "inline-block", marginTop: "3px",
                             background: "var(--accent-doux)", color: "var(--accent-txt)",
                             borderRadius: "var(--r-pill)", padding: "1px 7px",
-                            fontSize: "11px", fontWeight: "700",
+                            fontSize: "var(--t-2xs)", fontWeight: "700",
                           }}>
                             Série
                           </span>

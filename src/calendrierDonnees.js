@@ -17,8 +17,8 @@ const CLE_CACHE = "swochi_calendrier_v1";
 const FRAICHEUR_MS = 12 * 60 * 60 * 1000;
 const PARALLELE = 5;
 
-/** Titres dont une date peut encore tomber dans le futur. */
-export function titresDuCalendrier(listes, annee = new Date().getFullYear()) {
+/** Titres dont une date peut encore tomber dans le futur. `entrees` : suivi, pour écarter les séries arrêtées. */
+export function titresDuCalendrier(listes, entrees = {}, annee = new Date().getFullYear()) {
   const vus = new Set(), res = [];
   const ajouter = (film, debutSeul) => {
     const cle = cleMedia(film);
@@ -26,7 +26,8 @@ export function titresDuCalendrier(listes, annee = new Date().getFullYear()) {
     vus.add(cle);
     res.push({ film, debutSeul });
   };
-  for (const f of listes.enCours || []) if (typeDe(f) === "tv") ajouter(f, false);
+  for (const f of listes.enCours || []) if (typeDe(f) === "tv" && !entrees[cleMedia(f)]?.etat) ajouter(f, false);
+  for (const f of listes.dejavu || []) if (typeDe(f) === "tv") ajouter(f, true); // retour d'une série finie
   for (const f of listes.aVoir || []) {
     if (typeDe(f) === "tv") { ajouter(f, true); continue; }
     const a = Number((f.release_date || "").slice(0, 4));
@@ -126,8 +127,8 @@ export async function chargerCalendrier(titres, signal, surProgres) {
   return echecs;
 }
 
-export function useCalendrier(listes) {
-  const titres = useMemo(() => titresDuCalendrier(listes), [listes]);
+export function useCalendrier(listes, entrees) {
+  const titres = useMemo(() => titresDuCalendrier(listes, entrees), [listes, entrees]);
   const titresRef = useRef(titres);
   titresRef.current = titres;
   const signature = useMemo(() => titres.map(t => cleMedia(t.film)).join(","), [titres]);
@@ -156,8 +157,8 @@ export function useCalendrier(listes) {
 }
 
 /** Événements connus sans réseau, pour programmer les notifications. */
-export async function evenementsPourNotifications(listes, signal) {
-  const titres = titresDuCalendrier(listes);
+export async function evenementsPourNotifications(listes, entrees, signal) {
+  const titres = titresDuCalendrier(listes, entrees);
   await chargerCalendrier(titres, signal);
   return evenementsAVenir(titres, lireCache());
 }

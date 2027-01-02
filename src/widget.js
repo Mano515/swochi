@@ -2,7 +2,7 @@
    par série, il rend les épisodes cochés. Il marche donc sans réseau. Inerte sur le web. */
 
 import { registerPlugin } from "@capacitor/core";
-import { chargerDetailsMedia } from "./FicheFilm";
+import { chargerDetailsMedia } from "./detailsMedia";
 import { cleMedia, typeDe } from "./filtres";
 import { estNatif } from "./native";
 import { chargerSaison, estDiffuse, estVu, etatSerie, jourLocal } from "./suiviDonnees";
@@ -28,7 +28,7 @@ export function fileEpisodes(saisons, depart, vus, dernierDiffuse, aujourdhui = 
 
 async function contenuWidget(enCours, entrees, compte) {
   const recence = s => entrees[cleMedia(s)]?.maj || 0;
-  const series = enCours.filter(s => typeDe(s) === "tv").reverse().sort((a, b) => recence(b) - recence(a));
+  const series = enCours.filter(s => typeDe(s) === "tv" && !entrees[cleMedia(s)]?.etat).reverse().sort((a, b) => recence(b) - recence(a));
   const res = [];
   for (const s of series) {
     if (res.length >= SERIES_MAX) break;

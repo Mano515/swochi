@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState, useRef } from "react";
+import { createPortal } from "react-dom";
+import { useCallback, useEffect, useMemo, useState, useRef } from "react";
 import Logo from "./Logo";
 import { useTheme } from "./ThemeContext";
 import { auth, db } from "./firebase";
@@ -10,7 +11,9 @@ import Match        from "./Match";
 import MesFilms from "./MesFilms";
 import { AVIS_OPTIONS } from "./avis";
 import { ListesPersoContext, useListesPerso } from "./listesPerso";
-import MenuBurger   from "./MenuBurger";
+import BarreOnglets from "./BarreOnglets";
+import { ActionsTitresContext, LISTES_TITRES } from "./ActionsTitre";
+import { oublierMemoire, remonter, useDefilement } from "./memoire";
 import Profil       from "./Profil";
 import Onboarding   from "./Onboarding";
 import ErrorBoundary from "./ErrorBoundary";
@@ -147,9 +150,9 @@ function App() {
   const [usernameError, setUsernameError] = useState("");
 
   // UI
-  const [onglet, setOnglet]               = useState("swipe");
+  const [onglet, poserOnglet]             = useState("swipe");
+  const retenirDefilement = useDefilement(onglet);
   const [vueSuivi, setVueSuivi]           = useState("reprendre"); // "reprendre" | "calendrier" | "journal"
-  const [menuOuvert, setMenuOuvert]       = useState(false);
   const [rechercheOuverte, setRechercheOuverte] = useState(false);
   const [filtresOuverts, setFiltresOuverts]     = useState(false);
   const [loginModalOuvert, setLoginModalOuvert] = useState(null);
@@ -195,13 +198,25 @@ function App() {
     setSurCopie(v);
   }
 
+  function setOnglet(suivant) {
+    retenirDefilement();
+    poserOnglet(suivant);
+  }
+
+  // Retoucher l'onglet ouvert remonte en haut de l'écran.
+  function choisirOnglet(suivant) {
+    if (suivant === onglet) remonter();
+    else setOnglet(suivant);
+  }
+
   // ── Utilitaires ─────────────────────────────────────────────────────────────
 
-  function afficherToast(message, type = "error") {
+  function afficherToast(message, type = "error", annuler = null) {
     if (toastTimer.current) clearTimeout(toastTimer.current);
-    setToast({ message, type });
-    toastTimer.current = setTimeout(() => setToast(null), 4000);
+    setToast({ id: Date.now(), message, type, annuler });
+    toastTimer.current = setTimeout(() => setToast(null), annuler ? 7000 : 5000);
   }
+  const proposerAnnulation = (message, annuler) => afficherToast(message, "info", annuler);
 
   // ── Suivi des épisodes et dates de visionnage ───────────────────────────────
 
@@ -215,16 +230,28 @@ function App() {
   function suivreSerie(serie) {
     const cm = cleMedia(serie);
     const dans = cle => listesRef.current[cle].some(f => cleMedia(f) === cm);
-    if (dans("enCours") || dans("dejavu")) return;
+    if (dans("enCours") || dans("dejavu")) return null;
     const de = ["aVoir", "pasInteresse"].find(dans);
-    if (de) handleDeplacer(serie, de, "enCours");
-    else ajouterFilmDansListe(serie, "enCours");
+    if (de) return handleDeplacer(serie, de, "enCours", false);
+    ajouterFilmDansListe(serie, "enCours");
+    return () => handleSupprimer(serie, "enCours", false);
   }
 
-  const suivi = {
-    ...suiviBase,
-    marquer: (serie, episodes, date) => { suiviBase.marquer(serie, episodes, date); suivreSerie(serie); },
+  // Ce qui dépasse un seul épisode coché est annoncé et s'annule d'un bloc.
+  const marquerRef = useRef(null);
+  marquerRef.current = (serie, episodes, date) => {
+    const vus = suiviBase.entrees[cleMedia(serie)]?.vus;
+    const neufs = episodes.filter(e => !estVu(vus, e.saison, e.episode));
+    suiviBase.marquer(serie, episodes, date);
+    const remettre = suivreSerie(serie);
+    if (neufs.length < 2 && !remettre) return;
+    const fait = neufs.length > 1 ? `${neufs.length} épisodes marqués vus` : "Épisode marqué vu";
+    proposerAnnulation(remettre ? `${fait}, série rangée dans En cours` : fait, () => {
+      suiviBase.demarquer(serie, neufs);
+      remettre?.();
+    });
   };
+  const suivi = useMemo(() => ({ ...suiviBase, marquer: (...a) => marquerRef.current(...a) }), [suiviBase]);
 
   // À l'ouverture, on arrive sur Suivi dès qu'une série est en cours.
   function choisirOngletDepart(l) {
@@ -252,12 +279,11 @@ function App() {
 
   function ouvrirConnexion(inscription) {
     setLoginModalOuvert(inscription === true ? "inscription" : "connexion");
-    setMenuOuvert(false);
   }
 
   // ── Rappels du calendrier (Android) ─────────────────────────────────────────
   // Reprogrammés une fois par ouverture, une fois les listes chargées.
-  useEffect(() => ecouterRappels(() => { setOnglet("suivi"); setVueSuivi("calendrier"); }), []);
+  useEffect(() => ecouterRappels(() => { setOnglet("suivi"); setVueSuivi("calendrier"); }), []); // eslint-disable-line react-hooks/exhaustive-deps
   const suiviEntreesRef = useRef(suiviBase.entrees);
   suiviEntreesRef.current = suiviBase.entrees;
   const listesPretes = username !== null || isGuest;
@@ -265,7 +291,7 @@ function App() {
     if (!rappelsDisponibles || !rappelsActifs() || !listesPretes || loading) return undefined;
     const ctrl = new AbortController();
     const minuteur = setTimeout(() => { // après le démarrage, pour ne pas ralentir l'ouverture
-      evenementsPourNotifications(listesRef.current, ctrl.signal)
+      evenementsPourNotifications(listesRef.current, suiviEntreesRef.current, ctrl.signal)
         .then(evts => ctrl.signal.aborted ? 0 : programmerRappels(evts, e => e.genre === "episode" && estVu(suiviEntreesRef.current[e.cle]?.vus, e.saison, e.episode)))
         .catch(e => console.error("Rappels :", e));
     }, 8000);
@@ -300,7 +326,6 @@ function App() {
   // les modales, puis on revient sur Découvrir. Si rien à fermer, false ferme l'app.
   useBoutonRetour(() => {
     if (retourEnfantRef.current?.()) return true;
-    if (menuOuvert)         { setMenuOuvert(false);       return true; }
     if (rechercheOuverte)   { setRechercheOuverte(false); return true; }
     if (filtresOuverts)     { setFiltresOuverts(false);   return true; }
     if (loginModalOuvert)   { setLoginModalOuvert(null); return true; }
@@ -326,7 +351,6 @@ function App() {
         setIndex(0);
         setLoadingFilms(true);
         setLoadingUserData(true);
-        setMenuOuvert(false);
       } else {
         // Déconnexion : repasser en mode invité
         majSurCopie(false);
@@ -338,7 +362,6 @@ function App() {
         setFilmsCherches(false);
         setIndex(0);
         setPage(1);
-        setMenuOuvert(false);
         setLoadingUserData(false);
       }
       setUser(firebaseUser);
@@ -396,7 +419,7 @@ function App() {
       .catch(() => {
         if (annule || ouvrirCopie()) return null;
         setErreurUserData(true);
-        afficherToast("Impossible de charger vos données. Vérifiez votre connexion.");
+        afficherToast("Impossible de charger tes données. Vérifie ta connexion.");
         return null;
       })
       .then(async lu => {
@@ -622,7 +645,7 @@ function App() {
       localStorage.setItem(clePage(mediaType), JSON.stringify({ pour: contextePage(user?.uid, f), page: pageCourante }));
     } catch (e) {
       console.error("Erreur chargement catalogue:", e);
-      if (!surCopieRef.current) afficherToast("Impossible de charger le catalogue. Vérifiez votre connexion.");
+      if (!surCopieRef.current) afficherToast("Impossible de charger le catalogue. Vérifie ta connexion.");
     } finally {
       if (monId === fetchIdRef.current) {
         loadingFilmsRef.current = false;
@@ -654,7 +677,6 @@ function App() {
 
   /** Envoie d'abord ce qui attend ; si c'est impossible, demande avant de le perdre. */
   async function seDeconnecter() {
-    setMenuOuvert(false);
     if (nbEnAttente()) {
       setSortie("envoi");
       renvoyer();
@@ -682,6 +704,7 @@ function App() {
   useEffect(() => {
     if (loading || user) return;
     effacerCopies(!toutEffacerRef.current);
+    oublierMemoire();
     toutEffacerRef.current = false;
     viderWidget();
   }, [loading, user]);
@@ -721,7 +744,7 @@ function App() {
       chargerFilms(1, idsInit, [], filtres, grainesReco(listesInitiales, mediaActif), mediaActif);
       if (!localStorage.getItem("swochi_onboarded")) setShowOnboarding(true);
     } catch (e) {
-      setUsernameError(e.message || "Une erreur est survenue, réessayez.");
+      setUsernameError(e.message || "Une erreur est survenue, réessaie.");
     }
   }
 
@@ -804,17 +827,37 @@ function App() {
 
   const oublierSwipe = cm => setHistorique(h => h.filter(x => cleMedia(x.film) !== cm));
 
-  // Déplace un titre d'une liste à une autre (depuis "Mes listes")
-  function handleDeplacer(film, de, vers) {
+  const estDans = (liste, cm) => listesRef.current[liste].some(f => cleMedia(f) === cm);
+
+  /** Range un titre dans une autre liste (`de` vide : il n'était dans aucune). Rend de quoi annuler. */
+  function handleDeplacer(film, de, vers, annoncer = true) {
     const cm = cleMedia(film);
+    const nom = LISTES_TITRES.find(l => l.key === vers).label;
+    if (!de) {
+      ajouterFilmDansListe(film, vers);
+      const retirer = () => { if (estDans(vers, cm)) handleSupprimer(film, vers, false); };
+      if (annoncer) proposerAnnulation(`${film.title} : ${nom}`, retirer);
+      return retirer;
+    }
+    const avant = listesRef.current[de].find(f => cleMedia(f) === cm) || film;
     const newListes = placer(listesRef.current, compacterFilm(film, vers !== "pasInteresse"), vers);
     oublierSwipe(cm);
     poserListes(newListes);
     sauvegarderListes(newListes);
     // Un film « À voir » qui passe en « Déjà vu » vient d'être regardé (date modifiable dans la fiche).
-    if (de === "aVoir" && vers === "dejavu" && typeDe(film) === "movie" && !suiviBase.entrees[cm]?.vuLe) {
-      suiviBase.daterFilm(film, jourLocal());
-    }
+    const date = de === "aVoir" && vers === "dejavu" && typeDe(film) === "movie" && !suiviBase.entrees[cm]?.vuLe;
+    if (date) suiviBase.daterFilm(film, jourLocal());
+
+    // Déplacé encore depuis, ici ou sur un autre appareil : ce choix plus récent reste.
+    const remettre = () => {
+      if (!estDans(vers, cm)) return;
+      const l = placer(listesRef.current, avant, de);
+      poserListes(l);
+      sauvegarderListes(l);
+      if (date) suiviBase.daterFilm(film, "");
+    };
+    if (annoncer) proposerAnnulation(`${film.title} : ${nom}`, remettre);
+    return remettre;
   }
 
   // Fusionne un import (Profil, Mes données) dans les listes et le suivi
@@ -846,15 +889,19 @@ function App() {
     else setOnglet(vers === "suivi" ? "suivi" : vers === "import" ? "profil" : "swipe");
   }
 
-  // Supprime un titre d'une liste (depuis "Mes listes")
-  function handleSupprimer(film) {
+  /** Retire un titre de ses listes ; ses dates et épisodes vus restent notés. */
+  function handleSupprimer(film, de, annoncer = true) {
     const cm = cleMedia(film);
+    const avant = de && listesRef.current[de].find(f => cleMedia(f) === cm);
     const newListes = placer(listesRef.current, film, null);
     oublierSwipe(cm);
     const newSwiped = [...dejaSwipedRef.current].filter(c => c !== cm);
     poserListes(newListes);
     majDejaSwiped(newSwiped);
     sauvegarderListes(newListes, newSwiped);
+    if (avant && annoncer) proposerAnnulation(`${film.title} retiré de tes listes`, () => {
+      if (!dejaSwipedRef.current.has(cm)) ajouterFilmDansListe(avant, de);
+    });
   }
 
   // Ajoute un titre depuis la recherche (sans swipe) et le retire de la pile courante
@@ -938,12 +985,14 @@ function App() {
 
   // ── Rendu principal ──────────────────────────────────────────────────────────
 
+  const actionsTitres = { listes, deplacer: handleDeplacer, supprimer: handleSupprimer, noter: handleNoter };
   const filmActuel  = films[index];
   const filmSuivant = films[index + 1];
 
   return (
     <SuiviContext.Provider value={suivi}>
     <ListesPersoContext.Provider value={listesPerso}>
+    <ActionsTitresContext.Provider value={actionsTitres}>
     <div className={`no-select app-shell${onglet === "swipe" ? " app-shell--swipe" : ""}`}>
 
       {/* Fond ambiant : poster du film courant, très flouté */}
@@ -997,19 +1046,6 @@ function App() {
 
       {sortie && <AvertissementSortie etat={sortie} nb={nbEnAttente()} onRester={() => setSortie(null)} onQuitter={quitterCompte} />}
 
-      {/* Menu burger mobile */}
-      <MenuBurger
-        ouvert={menuOuvert}
-        onFermer={() => setMenuOuvert(false)}
-        onglet={onglet}
-        onOnglet={setOnglet}
-        isGuest={isGuest}
-        onSeConnecter={ouvrirConnexion}
-        username={username}
-        onSeDeconnecter={seDeconnecter}
-        totalSwipes={listes.aVoir.length + listes.enCours.length + listes.dejavu.length + listes.pasInteresse.length}
-      />
-
       {/* ── Sidebar desktop ── */}
       <aside className="sidebar">
         <button className="sidebar-logo" onClick={() => setOnglet("swipe")} aria-label="Accueil">
@@ -1021,7 +1057,7 @@ function App() {
           return (
           <button
             key={key}
-            onClick={() => setOnglet(key)}
+            onClick={() => choisirOnglet(key)}
             className={`sidebar-nav-item${onglet === key ? " active" : ""}`}
             aria-current={onglet === key ? "page" : undefined}
           >
@@ -1066,50 +1102,22 @@ function App() {
 
         {/* Header mobile */}
         <header className="top-section">
-          <div className="header-row" style={{ display: "flex", alignItems: "center", gap: "10px", position: "relative" }}>
+          <div className="header-row">
+            <button onClick={() => setOnglet("swipe")} aria-label="Retour à Découvrir" className="entete-logo">
+              <img src="/logo_swochi.svg" alt="" />
+            </button>
             {onglet === "swipe" ? (
-              <>
-                {/* Logo seul à gauche + barre de recherche */}
-                <button onClick={() => setOnglet("swipe")} aria-label="Accueil"
-                  style={{ background: "none", border: "none", cursor: "pointer", padding: 0, flexShrink: 0,
-                           display: "flex", alignItems: "center", justifyContent: "center",
-                           minHeight: "var(--touch)", minWidth: "var(--touch)" }}>
-                  <img src="/logo_swochi.svg" alt="Swochi" style={{ height: "30px" }} />
-                </button>
-                <button onClick={() => setRechercheOuverte(true)} aria-label="Rechercher un film ou une série"
-                  style={{
-                    flex: 1, minWidth: 0, overflow: "hidden",
-                    display: "flex", alignItems: "center", gap: "8px",
-                    background: "var(--surface-2)", border: "1.5px solid var(--border-2)",
-                    borderRadius: "var(--r-sm)", padding: "0 13px", cursor: "pointer",
-                    minHeight: "var(--touch)",
-                    color: "var(--text-3)", fontSize: "var(--t-sm)", fontFamily: "inherit",
-                  }}>
-                  <span style={{ display: "inline-flex", flexShrink: 0 }}><IconeRecherche taille={16} /></span>
-                  <span style={{ flex: 1, minWidth: 0, textAlign: "left", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>Rechercher un titre…</span>
-                </button>
-              </>
+              <button onClick={() => setRechercheOuverte(true)} aria-label="Rechercher un film ou une série" className="entete-recherche">
+                <IconeRecherche taille={18} /><span>Rechercher un titre…</span>
+              </button>
             ) : (
               <>
-                {/* Logo à gauche (retour rapide vers Découvrir) + titre de l'écran centré */}
-                <button onClick={() => setOnglet("swipe")} aria-label="Retour à Découvrir"
-                  style={{ background: "none", border: "none", cursor: "pointer", padding: 0, flexShrink: 0,
-                           display: "flex", alignItems: "center", justifyContent: "center",
-                           minHeight: "var(--touch)", minWidth: "var(--touch)" }}>
-                  <img src="/logo_swochi.svg" alt="Swochi" style={{ height: "30px" }} />
+                <h1>{NAV_ITEMS.find(n => n.key === onglet)?.label || "Swochi"}</h1>
+                <button onClick={() => setRechercheOuverte(true)} aria-label="Rechercher un film ou une série" className="entete-loupe">
+                  <IconeRecherche taille={20} />
                 </button>
-                <h1 style={{
-                  margin: 0, fontSize: "var(--t-lg)", fontWeight: "800", color: "var(--text)",
-                  position: "absolute", left: "50%", top: "50%", transform: "translate(-50%, -50%)",
-                  whiteSpace: "nowrap",
-                }}>
-                  {NAV_ITEMS.find(n => n.key === onglet)?.label || "Swochi"}
-                </h1>
-                <div style={{ flex: 1 }} />
               </>
             )}
-            {/* Bouton burger — toujours à droite */}
-            <BurgerButton onClick={() => setMenuOuvert(true)} />
           </div>
 
           {/* Bannière invité mobile */}
@@ -1165,7 +1173,7 @@ function App() {
                         border: "none",
                         borderRadius: "var(--r-pill)",
                         padding: "0 14px",
-                        minHeight: "42px",
+                        minHeight: "44px",
                         fontSize: "var(--t-sm)",
                         fontWeight: actif ? "700" : "600",
                         background: actif ? "var(--surface)" : "transparent",
@@ -1265,6 +1273,7 @@ function App() {
                   listes={listes}
                   genres={tousGenres}
                   onRanger={s => handleDeplacer(s, "enCours", "dejavu")}
+                  onReprendre={s => handleDeplacer(s, "dejavu", "enCours")}
                   onRechercher={() => setRechercheOuverte(true)}
                   onDecouvrir={() => setOnglet("swipe")}
                   retourEnfantRef={retourEnfantRef}
@@ -1292,7 +1301,7 @@ function App() {
           {onglet === "profil" && (
             <div className="onglet-content">
               <ErrorBoundary>
-                <Profil username={username} user={user} listes={listes} genres={tousGenres} isGuest={isGuest} onSeConnecter={ouvrirConnexion} onImporter={importerDonnees} enAttente={listesEnAttente + suiviBase.nbAttente() + listesPerso.nbAttente()} onRenvoyer={renvoyer} />
+                <Profil username={username} user={user} listes={listes} genres={tousGenres} isGuest={isGuest} onSeConnecter={ouvrirConnexion} onSeDeconnecter={seDeconnecter} onImporter={importerDonnees} enAttente={listesEnAttente + suiviBase.nbAttente() + listesPerso.nbAttente()} onRenvoyer={renvoyer} />
               </ErrorBoundary>
             </div>
           )}
@@ -1306,7 +1315,7 @@ function App() {
           aria-label={`Noter ${avisRapide.title}`}
           style={{
             position: "fixed",
-            bottom: "calc(94px + env(safe-area-inset-bottom))",
+            bottom: "calc(var(--barre) + 92px + env(safe-area-inset-bottom))",
             left: "50%",
             transform: "translateX(-50%)",
             zIndex: 950,
@@ -1324,7 +1333,7 @@ function App() {
         >
           <span style={{
             fontSize: "var(--t-xs)", fontWeight: "700", color: "var(--text-2)",
-            overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: "120px",
+            overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: "96px",
           }}>
             {avisRapide.title}
           </span>
@@ -1339,9 +1348,9 @@ function App() {
                 setAvisRapide(null);
               }}
               style={{
-                width: "36px", height: "36px", borderRadius: "50%",
+                width: "var(--touch)", height: "var(--touch)", borderRadius: "50%",
                 background: "var(--surface-2)", border: "1px solid var(--border)",
-                fontSize: "17px", cursor: "pointer", flexShrink: 0,
+                fontSize: "19px", cursor: "pointer", flexShrink: 0,
                 display: "flex", alignItems: "center", justifyContent: "center",
               }}
             >
@@ -1351,26 +1360,21 @@ function App() {
         </div>
       )}
 
-      {/* Toast (notifications) */}
-      {toast && (
-        <div
-          role="alert"
-          aria-live="assertive"
-          onClick={() => setToast(null)}
-          style={{
-            position: "fixed", bottom: "calc(24px + env(safe-area-inset-bottom))",
-            left: "50%", transform: "translateX(-50%)",
-            background: toast.type === "error" ? "var(--red)" : "var(--green)",
-            color: "white", borderRadius: "var(--r-md)", padding: "12px 22px",
-            fontSize: "var(--t-sm)", fontWeight: "500", boxShadow: "var(--shadow-lg)",
-            zIndex: 1000, cursor: "pointer", maxWidth: "88vw", textAlign: "center",
-            animation: "apparaitre 0.2s ease-out",
-          }}
-        >
-          {toast.message}
-        </div>
+      {/* Message bref, avec « Annuler » quand le geste peut l'être */}
+      {/* Hors de l'application, sinon une fiche ouverte le recouvre */}
+      {toast && createPortal(
+        <div key={toast.id} role={toast.type === "error" ? "alert" : "status"} className={`message message--${toast.type}`}>
+          <span>{toast.message}</span>
+          {toast.annuler
+            ? <button type="button" onClick={() => { vibrer("leger"); setToast(null); toast.annuler(); }}>Annuler</button>
+            : <button type="button" aria-label="Fermer le message" onClick={() => setToast(null)}><IconeCroix taille={15} /></button>}
+        </div>,
+        document.body
       )}
+
+      <BarreOnglets onglets={NAV_ITEMS} actif={onglet} onChoisir={choisirOnglet} />
     </div>
+    </ActionsTitresContext.Provider>
     </ListesPersoContext.Provider>
     </SuiviContext.Provider>
   );
@@ -1432,7 +1436,7 @@ function PromptInvite({ onSeConnecter, onFermer }) {
         animation: "slideUp 0.25s ease-out",
       }}>
         <span style={{ fontSize: "44px" }}>🎬</span>
-        <h2 style={{ margin: 0, fontSize: "var(--t-xl)", color: "var(--text)" }}>Tu kiffes Swochi ?</h2>
+        <h2 style={{ margin: 0, fontSize: "var(--t-xl)", color: "var(--text)" }}>Swochi te plaît ?</h2>
         <p style={{ color: "var(--text-3)", fontSize: "var(--t-sm)", margin: 0, lineHeight: 1.6 }}>
           Crée un compte gratuit pour sauvegarder tes swipes, faire des listes et comparer avec tes amis.
         </p>
@@ -1486,23 +1490,6 @@ function EcranPseudo({ usernameInput, setUsernameInput, usernameError, onConfirm
         }}>Confirmer</button>
       </div>
     </div>
-  );
-}
-
-// Icône hamburger (3 lignes)
-function BurgerButton({ onClick }) {
-  return (
-    <button onClick={onClick} aria-label="Menu" style={{
-      background: "var(--surface-2)", border: "1px solid var(--border)",
-      color: "var(--text-2)", borderRadius: "var(--r-sm)", padding: 0,
-      cursor: "pointer", display: "flex", flexDirection: "column", gap: "5px", flexShrink: 0,
-      alignItems: "center", justifyContent: "center",
-      minWidth: "var(--touch)", minHeight: "var(--touch)",
-    }}>
-      {[0, 1, 2].map(i => (
-        <span key={i} style={{ display: "block", width: "18px", height: "2px", background: "var(--text-2)", borderRadius: "2px" }} />
-      ))}
-    </button>
   );
 }
 

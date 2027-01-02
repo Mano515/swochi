@@ -9,7 +9,7 @@ const serie = (id, title = `Série ${id}`) => ({ id, title, mediaType: 'tv', rel
 const ep = (date, saison, episode) => ({ date, genre: 'episode', saison, episode, nom: `Épisode ${episode}` });
 
 test('seuls les titres qui peuvent encore sortir sont vérifiés, sans doublon', () => {
-  const t = titresDuCalendrier({ enCours: [serie(1), film(2, '2026')], aVoir: [serie(1), serie(3), film(4, '1999'), film(5, '2025'), film(6, ''), film(7, '2027')] }, 2026);
+  const t = titresDuCalendrier({ enCours: [serie(1), film(2, '2026')], aVoir: [serie(1), serie(3), film(4, '1999'), film(5, '2025'), film(6, ''), film(7, '2027')] }, {}, 2026);
   expect(t.map(x => [x.film.id, x.debutSeul])).toEqual([[1, false], [3, true], [5, false], [6, false], [7, false]]);
 });
 

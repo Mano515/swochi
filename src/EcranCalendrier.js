@@ -15,7 +15,7 @@ const FILTRES = [
 
 export default function Calendrier({ listes, onRechercher, retourEnfantRef }) {
   const suivi = useSuiviContexte();
-  const { evenements, etat, reessayer } = useCalendrier(listes);
+  const { evenements, etat, reessayer } = useCalendrier(listes, suivi.entrees);
   const [filtre, setFiltre] = useState("tout");
   const [detail, setDetail] = useState(null);
 
@@ -26,7 +26,7 @@ export default function Calendrier({ listes, onRechercher, retourEnfantRef }) {
 
   return (
     <div style={{ width: "100%" }}>
-      <FicheFilm film={detail} suiviEpisodes={Boolean(detail) && typeDe(detail) === "tv"} onClose={() => setDetail(null)} retourEnfantRef={retourEnfantRef} />
+      <FicheFilm film={detail} suiviEpisodes onClose={() => setDetail(null)} retourEnfantRef={retourEnfantRef} />
 
       {rappelsDisponibles && <Rappels evenements={evenements} pret={!etat.enCours} />}
 
@@ -74,7 +74,7 @@ export default function Calendrier({ listes, onRechercher, retourEnfantRef }) {
           <button type="button" className="suivi-btn suivi-btn--plein" onClick={onRechercher}>Chercher un titre</button>
         </div>
       )}
-      {jours.length > 0 && <p className="suivi-note">Les épisodes sont datés du jour de diffusion dans leur pays d'origine. Pour une série à voir, seul le début de la saison s'affiche.</p>}
+      {jours.length > 0 && <p className="suivi-note">Les épisodes sont datés du jour de diffusion dans leur pays d'origine. Pour une série à voir ou déjà vue, seul le début de la saison s'affiche.</p>}
     </div>
   );
 }
