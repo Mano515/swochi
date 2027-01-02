@@ -1,6 +1,8 @@
 import { correspond, FILTRES_DEFAUT, lireFiltres, nbFiltresActifs, paramsDiscover } from './filtres';
 import { titresDeSauvegarde } from './importDonnees';
 
+jest.mock('./firebase', () => ({ auth: {}, db: {} })); // pas de clé chez GitHub
+
 test('genres : au moins un, tous, et genres masqués', () => {
   const f = { ...FILTRES_DEFAUT, genres: ['18', '80'], sansGenres: ['27'] };
   expect(paramsDiscover(f, 1, 'x').get('with_genres')).toBe('18|80');

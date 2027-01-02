@@ -3,6 +3,8 @@ import { creerFile } from './file';
 import { trierTitres } from './MesFilms';
 import { noterReleve, saisonNouvelle } from './nouvellesSaisons';
 
+jest.mock('./firebase', () => ({ auth: {}, db: {} })); // pas de clé chez GitHub
+
 const serie = id => ({ id, mediaType: 'tv', title: `Série ${id}` });
 
 test('nouvelle saison : comparée aux épisodes cochés, sinon au premier relevé', () => {
