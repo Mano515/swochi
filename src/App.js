@@ -4,7 +4,7 @@ import Logo from "./Logo";
 import { useTheme } from "./ThemeContext";
 import { auth, db } from "./firebase";
 import { onAuthStateChanged, signOut } from "firebase/auth";
-import { doc, getDoc, runTransaction } from "firebase/firestore";
+import { collection, doc, getDoc, getDocsFromServer, query, runTransaction, where } from "firebase/firestore";
 import MovieCard    from "./MovieCard";
 import Login        from "./Login";
 import Match        from "./Match";
@@ -90,27 +90,23 @@ function lireStockageJson(cle, defaut) {
 
 
 // Graines de recommandations : coups de cœur et titres aimés en priorité, filtrés sur le type de média actif.
+/** Quelques titres aimés, tirés au hasard, d'où partent les recommandations. `raison` s'affiche sur la carte. */
 function grainesReco(l, mediaType = "movie") {
   const n = normaliserListes(l);
   const filtrer = arr => arr.filter(f => typeDe(f) === mediaType);
-  const dejavu  = filtrer(n.dejavu);
-  const enCours = filtrer(n.enCours);
-  const aVoir   = filtrer(n.aVoir);
-  const adores  = [...dejavu, ...enCours].filter(f => f.avis === "adore").slice(-3).reverse();
-  const aimes   = [...dejavu, ...enCours].filter(f => f.avis === "aime").slice(-2).reverse();
-  const recentsEnCours = enCours.slice(-2).reverse();
-  const recentsAVoir   = aVoir.slice(-5).reverse();
-  const vus = new Set();
-  const res = [];
-  for (const f of [...adores, ...aimes, ...recentsEnCours, ...recentsAVoir]) {
-    if (!f) continue;
-    const c = cleMedia(f);
-    if (vus.has(c)) continue;
-    vus.add(c);
-    res.push(f);
-    if (res.length >= 5) break;
-  }
-  return res;
+  const vus = filtrer([...n.dejavu, ...n.enCours]), enCours = filtrer(n.enCours);
+  const piocher = (titres, nb, raison) => {
+    const reste = [...titres], pris = [];
+    while (reste.length && pris.length < nb) pris.push(...reste.splice(Math.floor(Math.random() * reste.length), 1));
+    return pris.map(f => ({ ...f, raison: `${raison} ${f.title}` }));
+  };
+  const deja = new Set();
+  return [
+    ...piocher(vus.filter(f => f.avis === "adore"), 3, "Parce que tu as adoré"),
+    ...piocher(vus.filter(f => f.avis === "aime"), 2, "Parce que tu as aimé"),
+    ...piocher(enCours.filter(f => !f.avis), 1, "Parce que tu suis"),
+    ...piocher(filtrer(n.aVoir).slice(-30), 2, "Proche de"),
+  ].filter(f => !deja.has(cleMedia(f)) && deja.add(cleMedia(f))).slice(0, 5);
 }
 
 // ─── App ─────────────────────────────────────────────────────────────────────
@@ -157,6 +153,7 @@ function App() {
   const [depart]                          = useState(() => (estNatif ? {} : lireAdresse(window.location.pathname)));
   const [onglet, poserOnglet]             = useState(depart.onglet || "swipe");
   const [titreLien, setTitreLien]         = useState(null);
+  const [nbDemandes, setNbDemandes]       = useState(0);
   const [pseudoLien, setPseudoLien]       = useState(depart.pseudo || null);
   const retenirDefilement = useDefilement(onglet);
   const [vueSuivi, setVueSuivi]           = useState("reprendre"); // "reprendre" | "calendrier" | "journal"
@@ -347,6 +344,16 @@ function App() {
     if (titre) chargerTitre(titre).then(setTitreLien, () => afficherToast("Ce titre n'a pas pu s'ouvrir. Vérifie ta connexion."));
   }, []);
   useEffect(() => { if (depart.titre || depart.recherche) ouvrirAdresse(depart); }, [depart, ouvrirAdresse]);
+  // Demandes d'amis en attente : relues à l'ouverture et en quittant l'écran Amis.
+  const surAmis = onglet === "match";
+  useEffect(() => {
+    if (!user || !username || surAmis) { setNbDemandes(0); return undefined; }
+    let parti = false;
+    getDocsFromServer(query(collection(db, "friendRequests"), where("toUid", "==", user.uid), where("status", "==", "pending")))
+      .then(s => { if (!parti) setNbDemandes(s.size); }, () => {}); // sans réseau : pas de pastille
+    return () => { parti = true; };
+  }, [user, username, surAmis]);
+
   useEffect(() => ecouterAdresses(chemin => ouvrirAdresse(lireAdresse(chemin))), [ouvrirAdresse]);
   useAdresses({ onglet, titreOuvert: Boolean(titreLien), fermer: fermerPanneau, aller: setOnglet });
 
@@ -582,7 +589,7 @@ function App() {
     const r = await fetch(url);
     if (!r.ok) return [];
     const data = await r.json();
-    return (data.results ?? []).map(x => normaliserMedia(x, mt));
+    return (data.results ?? []).map(x => ({ ...normaliserMedia(x, mt), raison: item.raison }));
   }
 
   // Charge les films ou séries selon les filtres actifs.
@@ -623,13 +630,15 @@ function App() {
           tentatives   += 1;
         }
       } else {
-        // Étape 1 : recommandations personnalisées (au chargement d'une nouvelle pile sans filtre)
-        const graines = filmsAimesParam ?? grainesReco(listes, mediaType);
-        if (filmsExistants.length === 0 && graines.length >= 2 && aucunFiltre(f, mediaType)) {
+        // Étape 1 : recommandations, à partir d'autres titres aimés à chaque chargement.
+        // Elles amènent aussi du neuf à qui a déjà classé tous les titres populaires.
+        const graines = filmsAimesParam ?? grainesReco(listesRef.current, mediaType);
+        if (graines.length >= 2 && aucunFiltre(f, mediaType)) {
           const resultats = await Promise.all(graines.map(x => fetchRecommandations(x)));
           if (monId !== fetchIdRef.current) return;
 
-          resultats.flat().forEach(retenir);
+          // Une de chaque à tour de rôle, et pas plus de douze : le catalogue garde sa part de surprise.
+          for (let i = 0; i < 20 && nouveaux.length < 12; i++) resultats.forEach(r => retenir(r[i]));
         }
 
         // Étape 2 : catalogue général pour compléter
@@ -923,6 +932,23 @@ function App() {
     sauvegarderListes(newListes, newSwiped);
     if (avant && annoncer) proposerAnnulation(`${film.title} retiré de tes listes`, () => {
       if (!dejaSwipedRef.current.has(cm)) ajouterFilmDansListe(avant, de);
+    });
+  }
+
+  /** Range (ou retire, sans `vers`) plusieurs titres d'un coup. */
+  function handleLot(films, vers) {
+    const avant = listesRef.current, swipesAvant = [...dejaSwipedRef.current];
+    const cles = new Set(films.map(cleMedia));
+    const apres = Object.fromEntries(Object.entries(avant).map(([l, titres]) => [l, titres.filter(f => !cles.has(cleMedia(f)))]));
+    if (vers) apres[vers] = [...apres[vers], ...films];
+    const swipesApres = vers ? [...new Set([...swipesAvant, ...cles])] : swipesAvant.filter(c => !cles.has(c));
+    const poserTout = (l, swipes) => { poserListes(l); majDejaSwiped(swipes); sauvegarderListes(l, swipes); };
+    poserTout(apres, swipesApres);
+    const nb = `${films.length} titre${films.length > 1 ? "s" : ""}`;
+    proposerAnnulation(vers ? `${nb} : ${LISTES_TITRES.find(l => l.key === vers).label}` : `${nb} retiré${films.length > 1 ? "s" : ""} de tes listes`, () => {
+      // Autre chose a bougé entre-temps : seuls les titres du lot reviennent à leur place.
+      const revenus = Object.fromEntries(Object.entries(listesRef.current).map(([l, titres]) => [l, [...titres.filter(f => !cles.has(cleMedia(f))), ...avant[l].filter(f => cles.has(cleMedia(f)))]]));
+      poserTout(listesRef.current === apres ? avant : revenus, [...new Set([...[...dejaSwipedRef.current].filter(c => !cles.has(c)), ...swipesAvant.filter(c => cles.has(c))])]);
     });
   }
 
@@ -1316,7 +1342,7 @@ function App() {
           {onglet === "mesfilms" && (
             <div className="onglet-content">
               <ErrorBoundary>
-                <MesFilms listes={listes} genres={tousGenres} onDeplacer={handleDeplacer} onSupprimer={handleSupprimer} onNoter={handleNoter} isGuest={isGuest} retourEnfantRef={retourEnfantRef} />
+                <MesFilms listes={listes} genres={tousGenres} onDeplacer={handleDeplacer} onSupprimer={handleSupprimer} onNoter={handleNoter} onLot={handleLot} isGuest={isGuest} retourEnfantRef={retourEnfantRef} />
               </ErrorBoundary>
             </div>
           )}
@@ -1397,7 +1423,7 @@ function App() {
         document.body
       )}
 
-      <BarreOnglets onglets={NAV_ITEMS} actif={onglet} onChoisir={choisirOnglet} />
+      <BarreOnglets onglets={NAV_ITEMS} actif={onglet} onChoisir={choisirOnglet} nbDemandes={nbDemandes} />
     </div>
     </ActionsTitresContext.Provider>
     </ListesPersoContext.Provider>

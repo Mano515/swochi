@@ -118,6 +118,21 @@ export default function SuiviEpisodes({ serie, details, listes: ranges }) {
     setOccupe(false);
   }
 
+  /** Toute une saison sans l'ouvrir ; l'annulation est proposée par l'application. */
+  async function marquerSaison(numero) {
+    vibrer("leger");
+    setOccupe(true);
+    try {
+      const eps = diffuses(await chargerSaison(serie.id, numero));
+      if (eps.length) suivi.marquer(serie, eps, "");
+      setPropose(null);
+    } catch {
+      setOuverte(numero); // l'erreur et « Réessayer » s'affichent dans la saison
+      setErreur(true);
+    }
+    setOccupe(false);
+  }
+
   return (
     <section aria-label="Épisodes" style={{ marginBottom: "24px" }}>
       <p style={{ margin: "0 0 8px", fontSize: "var(--t-xs)", fontWeight: "700", letterSpacing: "0.8px", color: "var(--text-3)" }}>ÉPISODES</p>
@@ -147,12 +162,19 @@ export default function SuiviEpisodes({ serie, details, listes: ranges }) {
         const aCocher = eps ? diffuses(eps).filter(e => !estVu(vus, e.saison, e.episode)) : [];
         return (
           <div key={s.numero} className="suivi-saison">
+            <div className="suivi-saison-ligne">
             <button type="button" aria-expanded={estOuverte} className="suivi-saison-tete"
               onClick={() => setOuverte(estOuverte ? null : s.numero)}>
               <span style={{ flex: 1, minWidth: 0 }}>{s.nom}</span>
               <span style={{ color: nbVus >= s.nbEpisodes ? "var(--green-txt)" : "var(--text-2)" }}>{nbVus}/{s.nbEpisodes}</span>
               <IconeFleche vers={estOuverte ? "haut" : "bas"} taille={16} />
             </button>
+            {nbVus < s.nbEpisodes && (!eps || aCocher.length > 0) && (
+              <button type="button" className="suivi-saison-cocher" disabled={occupe} aria-label={`Marquer vus les épisodes sortis : ${s.nom}`} onClick={() => marquerSaison(s.numero)}>
+                <IconeCoche taille={18} />
+              </button>
+            )}
+            </div>
 
             {estOuverte && !eps && !erreur && <p role="status" className="suivi-note">Chargement des épisodes…</p>}
             {estOuverte && erreur && (

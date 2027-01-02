@@ -282,6 +282,7 @@ const MovieCard = forwardRef(function MovieCard({ film, onSwipe, isTop, retourEn
           }}>
             {film.title}
           </p>
+          {film.raison && <p className="carte-raison">{film.raison}</p>}
           <div style={{ display: "flex", alignItems: "center", gap: "10px", marginTop: "7px", flexWrap: "wrap" }}>
             {estSerie && (
               <span style={{

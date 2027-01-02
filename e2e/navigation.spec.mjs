@@ -124,3 +124,30 @@ test("SW-403, SW-702 : Mes listes dessine par paquets et garde sa place", async 
   expect(appelsProd).toEqual([]);
   await contexte.close();
 });
+
+test("SW-704, SW-604 : ranger plusieurs titres d'un coup, cocher une saison sans l'ouvrir", async ({ browser }) => {
+  const contexte = await browser.newContext(TELEPHONE);
+  const appelsProd = await installerInterception(contexte);
+  const page = await ouvrir(contexte);
+  for (const titre of ["Inception", "Fight Club", "Interstellar"]) {
+    await expect(page.getByRole("article", { name: new RegExp(titre) })).toBeVisible();
+    await page.getByRole("button", { name: "À voir", exact: true }).click();
+  }
+  await onglet(page, "Mes listes").click();
+  await page.getByRole("button", { name: "Sélectionner" }).click();
+  await page.getByRole("button", { name: "Inception", exact: true }).click();
+  await page.getByRole("button", { name: "Fight Club", exact: true }).click();
+  await page.getByRole("toolbar").getByRole("button", { name: "Déjà vu" }).click();
+  await expect(page.getByRole("button", { name: /^Voir les détails de/ })).toHaveCount(1);
+  await page.locator(".message").getByRole("button", { name: "Annuler" }).click();
+  await expect(page.getByRole("button", { name: /^Voir les détails de/ })).toHaveCount(3);
+
+  await ajouterSerie(page);
+  await onglet(page, "Suivi").click();
+  await page.getByRole("button", { name: "Ouvrir Breaking Bad" }).click();
+  await page.getByRole("button", { name: "Marquer vus les épisodes sortis : Saison 1" }).click();
+  await expect(page.getByRole("dialog").getByText("3/3")).toBeVisible();
+
+  expect(appelsProd).toEqual([]);
+  await contexte.close();
+});

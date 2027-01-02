@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { IconeRecherche, IconeInfo, IconeCroix, IconeDe, IconeFleche } from "./Icones";
+import { IconeRecherche, IconeInfo, IconeCoche, IconeCorbeille, IconeCroix, IconeDe, IconeFleche } from "./Icones";
 import { ANNEE_MAX, ANNEE_MIN, DUREE_MAX, PLATEFORMES, cleMedia, typeDe, simplifier } from "./filtres";
 import { formaterDuree } from "./PanneauFiltres";
 import PanneauFiltresListe, { EtatMeta } from "./PanneauFiltresListe";
@@ -74,7 +74,7 @@ function sansDoublons(films) {
   return parCle.size === films.length ? films : [...parCle.values()];
 }
 
-function MesFilms({ listes: listesBrutes, genres = LISTE_VIDE, onDeplacer, onSupprimer, onNoter, isGuest, retourEnfantRef }) {
+function MesFilms({ listes: listesBrutes, genres = LISTE_VIDE, onDeplacer, onSupprimer, onNoter, onLot, isGuest, retourEnfantRef }) {
   const persoContexte = useListesPersoContexte();
   const perso = persoContexte || SANS_PERSO;
   const listes = useMemo(
@@ -98,6 +98,24 @@ function MesFilms({ listes: listesBrutes, genres = LISTE_VIDE, onDeplacer, onSup
 
   const [filtresBruts, setFiltresBruts]   = useMemoire("listes filtres", FILTRES_LISTE_DEFAUT);
   const [panneauOuvert, setPanneauOuvert] = useState(false);
+  const [choisis, setChoisis]             = useState(null); // Set des titres sélectionnés, ou null
+  const choisir = useCallback(cle => setChoisis(c => {
+    const suite = new Set(c);
+    if (!suite.delete(cle)) suite.add(cle);
+    return suite;
+  }), []);
+  const enSelection = Boolean(choisis);
+  useEffect(() => {
+    if (!enSelection) return undefined;
+    const finir = () => { setChoisis(null); return true; };
+    const onTouche = e => { if (e.key === "Escape") finir(); };
+    if (retourEnfantRef) retourEnfantRef.current = finir;
+    window.addEventListener("keydown", onTouche);
+    return () => {
+      window.removeEventListener("keydown", onTouche);
+      if (retourEnfantRef?.current === finir) retourEnfantRef.current = null;
+    };
+  }, [enSelection, retourEnfantRef]);
   const fermerPanneau = useCallback(() => setPanneauOuvert(false), []);
 
   const entrees = useSuiviContexte()?.entrees;
@@ -151,7 +169,16 @@ function MesFilms({ listes: listesBrutes, genres = LISTE_VIDE, onDeplacer, onSup
     ? listes[ongletDetail].find(f => cleMedia(f) === filmDetailCle)
     : (filmDetailCle && listePerso && listes[ongletActif].find(f => cleMedia(f) === filmDetailCle)) || null; // pas encore classé
 
+  function agirSurLot(vers) {
+    vibrer("leger");
+    const lot = listeOnglet.filter(f => choisis.has(cleMedia(f)));
+    if (!vers && listePerso) lot.forEach(f => perso.basculer(listePerso.id, f));
+    else onLot(lot, vers);
+    setChoisis(null);
+  }
+
   function ouvrirListe(cle) {
+    setChoisis(null);
     setOngletActif(cle); setEdition(null); setRecherche(""); setFilmTire(null);
   }
 
@@ -409,6 +436,9 @@ function MesFilms({ listes: listesBrutes, genres = LISTE_VIDE, onDeplacer, onSup
             onClick={() => { vibrer("leger"); setPanneauOuvert(true); }}>
             {nbFiltres > 0 ? `Filtres (${nbFiltres})` : "Filtres"}
           </button>
+          {onLot && films.length > 1 && (
+            <button type="button" className="suivi-btn" aria-pressed={enSelection} onClick={() => { vibrer("leger"); setChoisis(enSelection ? null : new Set()); }}>{enSelection ? "Terminer" : "Sélectionner"}</button>
+          )}
           {pucesActives(filtres, genres).map(([label, suite], i) => (
             <button key={`${label}-${i}`} type="button" className="filtre-puce" aria-label={`Retirer le filtre ${label}`}
               onClick={() => { vibrer("leger"); changerFiltres(suite); }}>
@@ -469,7 +499,23 @@ function MesFilms({ listes: listesBrutes, genres = LISTE_VIDE, onDeplacer, onSup
                 : "Aucun titre dans cette liste"}
         </p>
       ) : (
-        <Grille key={`${ongletActif} ${filtreMedia} ${tri.par} ${tri.inverse}`} films={films} ongletActif={ongletActif} filtreMedia={filtreMedia} onOuvrir={setFilmDetailCle} />
+        <Grille key={`${ongletActif} ${filtreMedia} ${tri.par} ${tri.inverse}`} films={films} ongletActif={ongletActif} filtreMedia={filtreMedia} onOuvrir={enSelection ? choisir : setFilmDetailCle} choisis={choisis} />
+      )}
+
+      {enSelection && <div aria-hidden="true" className="lot-place" />}
+      {enSelection && (
+        <div role="toolbar" aria-label="Titres sélectionnés" className="lot">
+          <p role="status">{choisis.size === 0 ? "Touche les titres à ranger" : `${choisis.size} titre${choisis.size > 1 ? "s" : ""} choisi${choisis.size > 1 ? "s" : ""}`}</p>
+          <button type="button" className="lien-action" onClick={() => setChoisis(new Set(choisis.size === films.length ? [] : films.map(cleMedia)))}>{choisis.size === films.length ? "Aucun" : "Tout choisir"}</button>
+          <div className="actions-listes" style={{ gridTemplateColumns: `repeat(${listePerso ? 5 : 4}, 1fr)` }}>
+            {ONGLETS.filter(o => o.key !== ongletActif).map(o => (
+              <button key={o.key} type="button" disabled={!choisis.size} onClick={() => agirSurLot(o.key)}>
+                <span style={{ color: o.couleur, display: "inline-flex" }}><o.Icone taille={18} /></span>{o.label}
+              </button>
+            ))}
+            <button type="button" disabled={!choisis.size} onClick={() => agirSurLot(null)}><IconeCorbeille taille={18} />Retirer</button>
+          </div>
+        </div>
       )}
     </div>
   );
@@ -478,7 +524,7 @@ function MesFilms({ listes: listesBrutes, genres = LISTE_VIDE, onDeplacer, onSup
 const PAS_GRILLE = 60;
 
 /* Mémorisée, et dessinée par paquets : des milliers d'affiches d'un coup figeraient l'écran. */
-const Grille = memo(function Grille({ films, ongletActif, filtreMedia, onOuvrir }) {
+const Grille = memo(function Grille({ films, ongletActif, filtreMedia, onOuvrir, choisis }) {
   const [nb, setNb] = useMemoire(`grille ${ongletActif}`, PAS_GRILLE);
   const finRef = useRef(null);
   const reste = films.length > nb;
@@ -505,7 +551,8 @@ const Grille = memo(function Grille({ films, ongletActif, filtreMedia, onOuvrir 
           <button
             key={cleMedia(film)}
             onClick={() => onOuvrir(cleMedia(film))}
-            aria-label={`Voir les détails de ${film.title}`}
+            aria-label={choisis ? film.title : `Voir les détails de ${film.title}`}
+            aria-pressed={choisis ? choisis.has(cleMedia(film)) : undefined}
             style={{
               background: "none", border: "none", padding: 0,
               cursor: "pointer", textAlign: "left",
@@ -513,6 +560,7 @@ const Grille = memo(function Grille({ films, ongletActif, filtreMedia, onOuvrir 
             }}
           >
             <div style={{ position: "relative", width: "100%" }}>
+              {choisis && <span aria-hidden="true" className={`lot-case${choisis.has(cleMedia(film)) ? " lot-case--choisie" : ""}`}>{choisis.has(cleMedia(film)) && <IconeCoche taille={16} />}</span>}
               {film.poster_path ? (
                 <img
                   src={`https://image.tmdb.org/t/p/w185${film.poster_path}`}
