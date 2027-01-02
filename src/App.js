@@ -10,7 +10,6 @@ import Match        from "./Match";
 import MesFilms from "./MesFilms";
 import { AVIS_OPTIONS } from "./avis";
 import { ListesPersoContext, useListesPerso } from "./listesPerso";
-import GenreScroll  from "./GenreScroll";
 import MenuBurger   from "./MenuBurger";
 import Profil       from "./Profil";
 import Onboarding   from "./Onboarding";
@@ -901,17 +900,6 @@ function App() {
     chargerFilms(1, dejaSwiped, [], nouveaux, null, mediaActif);
   }
 
-  // Bandeau de genres : une pastille bascule le genre sans ouvrir le panneau.
-  function basculerGenre(id) {
-    const liste = filtres.genres;
-    appliquerFiltres({
-      ...filtres,
-      genres: id === "" ? []
-            : liste.includes(id) ? liste.filter(g => g !== id)
-            : [...liste, id],
-    });
-  }
-
   // ── Écrans spéciaux (avant le rendu principal) ───────────────────────────────
 
   // Splash : auth en cours ou chargement des données utilisateur
@@ -1140,7 +1128,7 @@ function App() {
             </div>
           )}
 
-          {/* Sélecteur Films / Séries + Genres (uniquement sur l'onglet découvrir) */}
+          {/* Sélecteur Films / Séries (uniquement sur l'onglet découvrir) */}
           {onglet === "swipe" && (
             <>
               <div
@@ -1174,7 +1162,8 @@ function App() {
                         flex: 1,
                         border: "none",
                         borderRadius: "var(--r-pill)",
-                        padding: "7px 14px",
+                        padding: "0 14px",
+                        minHeight: "42px",
                         fontSize: "var(--t-sm)",
                         fontWeight: actif ? "700" : "600",
                         background: actif ? "var(--surface)" : "transparent",
@@ -1188,17 +1177,6 @@ function App() {
                     </button>
                   );
                 })}
-              </div>
-
-              <div className="genres-row">
-                <GenreScroll
-                  genres={genres}
-                  genresChoisis={filtres.genres}
-                  filtres={filtres}
-                  mediaType={mediaActif}
-                  onBasculer={basculerGenre}
-                  onRetirerFiltre={transformer => appliquerFiltres(transformer(filtres))}
-                />
               </div>
             </>
           )}
@@ -1248,6 +1226,7 @@ function App() {
                       mediaType={mediaActif}
                       nbFiltres={nbFiltresActifs(filtres, mediaActif)}
                       onEffacerFiltres={() => appliquerFiltres(FILTRES_DEFAUT)}
+                      onOuvrirFiltres={() => setFiltresOuverts(true)}
                       onRelancer={() => { setIndex(0); setFilms([]); setHistorique([]); localStorage.removeItem(clePage(mediaActif)); chargerFilms(1, dejaSwiped, [], filtres, null, mediaActif); }}
                     />
                   )}
@@ -1272,22 +1251,6 @@ function App() {
                 )}
               </div>
 
-              {/* Genres (desktop, sidebar droite) */}
-              <aside className="genres-sidebar">
-                <button onClick={() => basculerGenre("")} className={`genre-sidebar-item${filtres.genres.length === 0 ? " active" : ""}`}>
-                  Tous
-                </button>
-                {genres.map(g => (
-                  <button
-                    key={g.id}
-                    onClick={() => basculerGenre(String(g.id))}
-                    aria-pressed={filtres.genres.includes(String(g.id))}
-                    className={`genre-sidebar-item${filtres.genres.includes(String(g.id)) ? " active" : ""}`}
-                  >
-                    {g.name}
-                  </button>
-                ))}
-              </aside>
             </div>
           )}
 
@@ -1426,7 +1389,7 @@ function Spinner() {
 // Affiché quand il n'y a plus de films à swiper. Avec des filtres posés, le
 // vivier est souvent vide parce qu'ils sont trop serrés, pas parce qu'on a
 // tout vu : proposer « Recharger » enverrait alors dans le mur.
-function EcranVide({ onRelancer, nbFiltres, onEffacerFiltres, mediaType = "movie" }) {
+function EcranVide({ onRelancer, nbFiltres, onEffacerFiltres, onOuvrirFiltres, mediaType = "movie" }) {
   const filtre = nbFiltres > 0;
   const estSerie = mediaType === "tv";
   return (
@@ -1446,6 +1409,11 @@ function EcranVide({ onRelancer, nbFiltres, onEffacerFiltres, mediaType = "movie
         fontSize: "var(--t-sm)", fontWeight: "700", cursor: "pointer",
         boxShadow: "0 4px 16px rgb(var(--accent-rvb) / 0.35)",
       }}>{filtre ? "Effacer les filtres" : "Recharger"}</button>
+      <button onClick={onOuvrirFiltres} style={{
+        background: "none", color: "var(--text)", border: "1.5px solid var(--border-2)",
+        borderRadius: "var(--r-pill)", padding: "0 24px", minHeight: "var(--touch)",
+        fontSize: "var(--t-sm)", fontWeight: "700", cursor: "pointer",
+      }}>{filtre ? "Modifier les filtres" : "Ouvrir les filtres"}</button>
     </div>
   );
 }

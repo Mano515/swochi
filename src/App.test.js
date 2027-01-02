@@ -1,7 +1,6 @@
 import { render, screen, fireEvent } from '@testing-library/react';
 import App from './App';
 import MesFilms from './MesFilms';
-import GenreScroll from './GenreScroll';
 import MovieCard from './MovieCard';
 import { construireGalerie } from './mediaImages';
 import {
@@ -135,7 +134,7 @@ test('MesFilms gère les séries, l onglet En cours, le filtre Tous/Films/Série
   expect(onNoter).toHaveBeenCalledWith('tv:1396', 'adore');
 });
 
-test('filtres TV : paramsDiscover TV, cleMedia et pastille statutTv dans GenreScroll', () => {
+test('filtres TV : paramsDiscover TV, cleMedia', () => {
   const fTv = {
     ...FILTRES_DEFAUT,
     statutTv: '3',
@@ -158,52 +157,6 @@ test('filtres TV : paramsDiscover TV, cleMedia et pastille statutTv dans GenreSc
   expect(tvItem.title).toBe('Breaking Bad');
   expect(cleMedia(tvItem)).toBe('tv:1396');
   expect(cleMedia({ id: 1396, title: 'Film' })).toBe('movie:1396');
-
-  const onRetirer = jest.fn();
-  render(
-    <GenreScroll
-      genres={[{ id: 18, name: 'Drame' }]}
-      genresChoisis={[]}
-      filtres={fTv}
-      mediaType="tv"
-      onBasculer={() => {}}
-      onRetirerFiltre={onRetirer}
-    />
-  );
-  const chipStatut = screen.getByRole('button', { name: /retirer le filtre terminées/i });
-  expect(chipStatut).toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: /oscars/i })).not.toBeInTheDocument();
-  fireEvent.click(chipStatut);
-  expect(onRetirer.mock.calls[0][0](fTv).statutTv).toBe('');
-});
-
-test('GenreScroll affiche les pastilles de filtres actifs et les retire en un clic', () => {
-  const filtres = {
-    ...FILTRES_DEFAUT,
-    plateformes: ['8'],
-    noteMin: 7.5,
-  };
-  const onRetirerFiltre = jest.fn();
-
-  render(
-    <GenreScroll
-      genres={[{ id: 28, name: 'Action' }]}
-      genresChoisis={[]}
-      filtres={filtres}
-      onBasculer={() => {}}
-      onRetirerFiltre={onRetirerFiltre}
-    />
-  );
-
-  const chipNetflix = screen.getByRole('button', { name: /retirer le filtre netflix/i });
-  expect(chipNetflix).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: /retirer le filtre ★ 7\.5\+/i })).toBeInTheDocument();
-
-  fireEvent.click(chipNetflix);
-  expect(onRetirerFiltre).toHaveBeenCalledTimes(1);
-  const next = onRetirerFiltre.mock.calls[0][0](filtres);
-  expect(next.plateformes).toEqual([]);
-  expect(next.noteMin).toBe(7.5);
 });
 
 test('filtres : comptage, paramètres plateformes FR et filtrage palmarès', () => {

@@ -105,6 +105,18 @@ function PanneauFiltres({ filtres, genres, mediaType = "movie", onAppliquer, onF
         {/* Corps défilant */}
         <div className="feuille-corps">
 
+          <Section titre="Genres" compte={brouillon.genres.length}>
+            <div className="pastilles">
+              {genres.map(g => (
+                <Pastille
+                  key={g.id}
+                  actif={brouillon.genres.includes(String(g.id))}
+                  onClick={() => basculer("genres", String(g.id))}
+                >{g.name}</Pastille>
+              ))}
+            </div>
+          </Section>
+
           <Section titre="Trier par">
             <div className="pastilles">
               {tris.map(t => (
@@ -154,18 +166,6 @@ function PanneauFiltres({ filtres, genres, mediaType = "movie", onAppliquer, onF
               </div>
             </Section>
           )}
-
-          <Section titre="Genres" compte={brouillon.genres.length}>
-            <div className="pastilles">
-              {genres.map(g => (
-                <Pastille
-                  key={g.id}
-                  actif={brouillon.genres.includes(String(g.id))}
-                  onClick={() => basculer("genres", String(g.id))}
-                >{g.name}</Pastille>
-              ))}
-            </div>
-          </Section>
 
           <Section
             titre={estSerie ? "Première diffusion" : "Année de sortie"}

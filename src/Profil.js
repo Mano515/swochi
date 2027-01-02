@@ -132,7 +132,7 @@ function Profil({ username, user, listes: listesBrut, genres = [], isGuest, onSe
           <p style={{ margin: "0 0 14px", color: "var(--text-3)", fontSize: "var(--t-xs)", fontWeight: "700", letterSpacing: "1.2px", textTransform: "uppercase" }}>
             ❤️ Coups de cœur ({coupsDeCoeur.length})
           </p>
-          <div style={{ display: "flex", gap: "10px", overflowX: "auto", paddingBottom: "4px" }} className="genres-scroll">
+          <div style={{ display: "flex", gap: "10px", overflowX: "auto", paddingBottom: "4px" }} className="rangee-defilante">
             {coupsDeCoeur.slice(0, 10).map(f => (
               <div key={cleMedia(f)} style={{ width: "74px", flexShrink: 0 }}>
                 {f.poster_path ? (

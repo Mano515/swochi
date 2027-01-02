@@ -51,6 +51,30 @@ test.describe("Parcours Swochi sur émulateurs (demo-swochi)", () => {
     await context.close();
   });
 
+  test("2 bis. Les genres se choisissent dans les filtres, sans bande sur la page", async ({ browser }) => {
+    const context = await browser.newContext({ viewport: { width: 360, height: 640 } });
+    const appelsProd = await installerInterception(context);
+    const page = await context.newPage();
+
+    await page.goto("/");
+    await passerAccueil(page);
+    await expect(page.getByRole("article", { name: /Inception/i })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Action", exact: true })).toHaveCount(0);
+
+    await page.getByRole("button", { name: "Filtres", exact: true }).click();
+    const feuille = page.getByRole("dialog", { name: "Filtres de découverte" });
+    await expect(feuille.getByRole("heading", { level: 3 }).first()).toHaveText("Genres");
+    await feuille.getByRole("button", { name: "Action", exact: true }).click();
+    const envoi = page.waitForRequest(r => r.url().includes("/discover/movie") && /with_genres=28/.test(r.url()));
+    await feuille.locator(".feuille-valider").click();
+    await envoi;
+    await expect(feuille).toBeHidden();
+    await expect(page.getByRole("button", { name: "Filtres, 1 actif" })).toBeVisible();
+
+    expect(appelsProd).toEqual([]);
+    await context.close();
+  });
+
   test("3. Recherche et ajout + 4. Cocher un épisode dans Suivi", async ({ browser }) => {
     const context = await browser.newContext();
     const appelsProd = await installerInterception(context);
